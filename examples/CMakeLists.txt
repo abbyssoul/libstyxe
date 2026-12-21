@@ -16,6 +16,10 @@ target_link_libraries(9p-corpus ${PROJECT_NAME})
 set(EXAMPLE_9p_fuzz_parser_SOURCE_FILES 9p-fuzz-parser.cpp)
 add_executable(9p-fuzz-parser ${EXAMPLE_9p_fuzz_parser_SOURCE_FILES})
 target_link_libraries(9p-fuzz-parser ${PROJECT_NAME})
+if(STYXE_FUZZING)
+    target_compile_definitions(9p-fuzz-parser PRIVATE STYXE_LIBFUZZER)
+    target_link_options(9p-fuzz-parser PRIVATE -fsanitize=fuzzer)
+endif()
 
 
 add_custom_target(examples

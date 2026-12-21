@@ -141,6 +141,13 @@ For a separate build in `build/Debug`, run `./configure --enable-debug --enable-
 by `make test`. Use `./configure --conan-profile=<name>` to select another host profile.
 Run `make doc` to generate the API reference with Doxygen.
 
+## Releases
+
+[GitHub Releases](https://github.com/abbyssoul/libstyxe/releases) hosts tagged source archives and
+Linux and macOS bundles. Each binary bundle includes the static libraries, headers and licenses for
+libstyxe and libsolace. See [release automation](docs/releases.md) for the tag format, package checks
+and ConanCenter review process.
+
 ## Build a Conan package
 
 To build the library, run the unit suite and verify the installed package with a

@@ -1,0 +1,45 @@
+name: Fuzz 9P codecs
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CC: clang-18
+      CXX: clang++-18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install build tools and detect Clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libclang-rt-18-dev
+          python -m pip install 'conan>=2.10,<3' ninja
+          conan profile detect
+      - name: Build the instrumented codecs and fuzz for ten minutes
+        run: bash ci/fuzz.sh 600
+      - name: Save failing inputs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-failures-${{ github.run_attempt }}
+          path: build/fuzz/failures/
+          if-no-files-found: ignore
+          retention-days: 14

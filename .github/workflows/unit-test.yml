@@ -2,9 +2,12 @@ name: Unit tests
 
 on:
   push:
-    branches: [master]
+    branches: [main, master]
   pull_request:
-    branches: [master]
+    branches: [main, master]
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -14,8 +17,10 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - name: Set up Conan 2
@@ -28,4 +33,4 @@ jobs:
           make test
           make examples
       - name: Verify the Release package and consumer
-        run: conan create . -s compiler.cppstd=17 --build=missing
+        run: python ci/package.py v0.0.0-ci

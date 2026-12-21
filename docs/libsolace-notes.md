@@ -38,3 +38,14 @@ Keep each protocol's wire width explicit when encoding.
 A reusable allocation-free UTF-8 validator over `MemoryView` would also replace [this helper](../src/text.hpp).
 Allow callers to choose whether NUL is legal. Test overlong sequences, surrogates, U+10FFFF, U+110000,
 truncated multibyte characters, and embedded NUL. Binary file data must stay opaque.
+
+## 4. Refresh the public ConanCenter recipe
+
+The public libsolace/0.4.1 source build failed under GCC 14 in C++17 mode because public headers
+use `std::initializer_list` without including `<initializer_list>`. The [local recipe](../conan/libsolace/conanfile.py)
+also supplies `<type_traits>` and replaces `std::result_of` for C++20 consumers. Move these fixes
+upstream, test standalone public headers, and publish a new version through ConanCenter.
+
+The libstyxe submission job currently tests with the GCC 11 binaries available on ConanCenter.
+After the libsolace update, test against a current compiler in a clean cache, update both libstyxe
+recipes and retire the temporary local patches.

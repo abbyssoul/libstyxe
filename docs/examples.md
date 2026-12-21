@@ -28,18 +28,23 @@ that the reader consumed the whole frame and that encoding the parsed message re
 The [wire tests](../test/test_conformance.cpp) independently check message codes, field lengths and
 dispatch so that a shared encoder and decoder mistake cannot pass on round trips alone.
 
-For coverage-guided fuzzing, compile the library sources and the harness with Clang and libFuzzer.
-Set `SOLACE` to the installed libsolace package directory containing `include` and `lib`.
-The `STYXE_LIBFUZZER` definition leaves `main` to libFuzzer. Run from the repository root after
-generating the seed files above.
+The [CI fuzz job](../.github/workflows/fuzz.yml) runs Clang libFuzzer with ASan and UBSan for ten
+minutes on pushes and pull requests to `main` or `master`. It saves failing inputs as workflow artifacts
+for 14 days. The 30-minute job timeout also covers setup and compilation.
+
+To run the same job locally, use a Conan profile for Clang, Ninja and a Clang installation with
+libFuzzer. From the repository root, run the following commands with a fresh Conan home.
 
 ```sh
-clang++ -std=c++17 -g -O1 -fno-omit-frame-pointer -DSTYXE_LIBFUZZER \
-    -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
-    -Iinclude -isystem "$SOLACE/include" src/*.cpp examples/9p-fuzz-parser.cpp \
-    "$SOLACE/lib/libsolace.a" -o build/fuzz
-mkdir -p build/corpus
-build/fuzz -runs=100000 -max_len=8192 build/corpus build/seeds/*
+export CONAN_HOME="$PWD/build/fuzz-conan"
+export CC=clang CXX=clang++
+conan profile detect
+bash ci/fuzz.sh 600
 ```
+
+The argument sets the fuzzing time in seconds. The script builds both the library and the harness with
+coverage instrumentation, generates seeds for every dialect and stores the evolving corpus in
+`build/fuzz/corpus`. Replay a failure by passing its file path to
+`build/fuzz/build/Release/bin/9p-fuzz-parser`.
 
 Keep a failing input as a regression test with an explicit expected result.
