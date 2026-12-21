@@ -5,6 +5,7 @@ set(TEST_SOURCE_FILES
         testHarnes.cpp
 
         test_messageParser.cpp
+        test_conformance.cpp
 
         test_9P2000.cpp
         test_9P2000e.cpp
@@ -16,15 +17,6 @@ set(TEST_SOURCE_FILES
     )
 
 
-enable_testing()
-
-add_executable(test_${PROJECT_NAME} EXCLUDE_FROM_ALL ${TEST_SOURCE_FILES})
-
-target_link_libraries(test_${PROJECT_NAME}
-    ${PROJECT_NAME}
-    $<$<NOT:$<PLATFORM_ID:Darwin>>:rt>
-    )
-
-add_test(NAME test_${PROJECT_NAME}
-    COMMAND test_${PROJECT_NAME}
-    )
+add_executable(test_styxe ${TEST_SOURCE_FILES})
+target_link_libraries(test_styxe PRIVATE styxe GTest::gtest)
+add_test(NAME test_styxe COMMAND test_styxe)

@@ -1,10 +1,8 @@
-#include "styxe/styxe.hpp"
-#include <cstdlib>  // EXIT_SUCCESS/EXIT_FAILURE
-
+#include <styxe/messageParser.hpp>
 
 int main() {
-    return (styxe::headerSize() > 0 &&
-            styxe::headerSize() < styxe::kMaxMessageSize)
-                ? EXIT_SUCCESS
-                : EXIT_FAILURE;
+	auto const maxPayload = styxe::kMaxMessageSize - styxe::headerSize();
+	auto const parser = styxe::createRequestParser(styxe::kProtocolVersion, maxPayload);
+
+	return (parser && parser.unwrap().maxMessageSize() == styxe::kMaxMessageSize) ? 0 : 1;
 }

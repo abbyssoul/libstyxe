@@ -1,73 +1,67 @@
-"""Conan recipe package for libstyxe
-"""
-from conans import CMake, ConanFile
-from conans.errors import ConanInvalidConfiguration
-from conans.model.version import Version
+import os
+import re
+
+from conan import ConanFile
+from conan.tools.build import can_run, check_min_cppstd
+from conan.tools.cmake import CMake, CMakeToolchain, cmake_layout
+from conan.tools.files import copy, load
 
 
 class LibstyxeConan(ConanFile):
     name = "libstyxe"
-    description = "9P2000(.u/.l/.e) file protocol parser implementation"
+    description = "Sans-I/O 9P2000 parser and writer for C++17"
     license = "Apache-2.0"
-    author = "Ivan Ryabov <abbyssoul@gmail.com>"
-    url = "https://github.com/abbyssoul/%s.git" % name
-    homepage = "https://github.com/abbyssoul/%s" % name
-    topics = ("9P", "9P2000", "plan9", "styx", "protocol", "parser", "distributed", "distributed-file-system", "9pfs", "Modern C++")
-    
-    settings = "os", "compiler", "build_type", "arch"
-    options = {
-            "shared": [True, False], 
-            "fPIC": [True, False]
-    }
+    url = "https://github.com/abbyssoul/libstyxe"
+    package_type = "library"
+    settings = "os", "arch", "compiler", "build_type"
+    options = {"shared": [True, False], "fPIC": [True, False]}
     default_options = {"shared": False, "fPIC": True}
-    generators = "cmake"
-    build_requires = "gtest/1.10.0"
-    requires = "libsolace/0.4.1@abbyssoul/stable"
+    exports_sources = ("CMakeLists.txt", "cmake/*", "libstyxe.pc.in", "LICENSE",
+                       "include/*", "src/*", "test/*", "examples/*")
+    generators = "CMakeDeps"
 
-    scm = {
-       "type": "git",
-       "subfolder": name,
-       "url": "auto",
-       "revision": "auto"
-    }
-
-    @property
-    def _supported_cppstd(self):
-        return ["17", "gnu17", "20", "gnu20"]
-
-    @property
-    def _source_subfolder(self):
-        return self.name
+    def set_version(self):
+        if not self.version:
+            header = load(self, os.path.join(self.recipe_folder, "include/styxe/version.hpp"))
+            self.version = ".".join(re.findall(r"#define STYXE_VERSION_\w+ (\d+)", header))
 
     def config_options(self):
-        compiler_version = Version(str(self.settings.compiler.version))
-
         if self.settings.os == "Windows":
-            del self.options.fPIC
-        # Exclude compilers that claims to support C++17 but do not in practice
-        if (self.settings.compiler == "gcc" and compiler_version < "7") or \
-           (self.settings.compiler == "clang" and compiler_version < "5") or \
-           (self.settings.compiler == "apple-clang" and compiler_version < "9"):
-          raise ConanInvalidConfiguration("This library requires C++17 or higher support standard. {} {} is not supported".format(self.settings.compiler, self.settings.compiler.version))
-        if self.settings.compiler.cppstd and not self.settings.compiler.cppstd in self._supported_cppstd:
-          raise ConanInvalidConfiguration("This library requires c++17 standard or higher. {} required".format(self.settings.compiler.cppstd))
+            self.options.rm_safe("fPIC")
 
-    def _configure_cmake(self):
-        cmake = CMake(self, parallel=True)
-        cmake.definitions["PKG_CONFIG"] = "OFF"
-        cmake.configure(source_folder=self._source_subfolder)
-        return cmake
+    def configure(self):
+        if self.options.shared:
+            self.options.rm_safe("fPIC")
+
+    def validate(self):
+        check_min_cppstd(self, "17")
+
+    def requirements(self):
+        self.requires("libsolace/0.4.1", transitive_headers=True, transitive_libs=True)
+
+    def build_requirements(self):
+        if not self.conf.get("tools.build:skip_test", default=False, check_type=bool):
+            self.test_requires("gtest/1.15.0")
+
+    def layout(self):
+        cmake_layout(self)
+
+    def generate(self):
+        tc = CMakeToolchain(self)
+        tc.variables["BUILD_TESTING"] = not self.conf.get("tools.build:skip_test", default=False, check_type=bool)
+        tc.variables["STYXE_VERSION"] = str(self.version)
+        tc.generate()
 
     def build(self):
-        cmake = self._configure_cmake()
+        cmake = CMake(self)
+        cmake.configure()
         cmake.build()
+        if can_run(self):
+            cmake.ctest(cli_args=["--output-on-failure"])
 
     def package(self):
-        cmake = self._configure_cmake()
-        cmake.install()
-        self.copy(pattern="LICENSE", dst="licenses", src=self._source_subfolder)
+        CMake(self).install()
+        copy(self, "LICENSE", src=self.source_folder, dst=os.path.join(self.package_folder, "licenses"))
 
     def package_info(self):
         self.cpp_info.libs = ["styxe"]
-        if self.settings.os == "Linux":
-            self.cpp_info.libs.append("m")

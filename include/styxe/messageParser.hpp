@@ -22,6 +22,9 @@
 #include "styxe/9p2000u.hpp"
 #include "styxe/9p2000L.hpp"
 
+#include <array>
+#include <variant>
+
 
 namespace styxe {
 
@@ -290,8 +293,8 @@ private:
  * Create a new parser for a given protocol version and max message size.
  *
  * @param version Version of the protocol to use.
- * @param maxPayloadSize Maximum size of a message in bytes as negotioated with Request::Version
- * @return Either a valid parser or an error if invalid version of maxMessageSize are requested.
+ * @param maxPayloadSize Negotiated msize minus headerSize().
+ * @return A parser or an error for an unsupported version or unrepresentable message size.
  */
 Result<ResponseParser>
 createResponseParser(Solace::StringView version, size_type maxPayloadSize) noexcept;
@@ -301,8 +304,8 @@ createResponseParser(Solace::StringView version, size_type maxPayloadSize) noexc
  * Create a new request message parser for a given protocol version.
  *
  * @param version Version of the protocol to use.
- * @param maxPayloadSize Maximum size of a message in bytes as negotioated with Request::Version
- * @return Either a valid parser or an error if invalid version of maxMessageSize are requested.
+ * @param maxPayloadSize Negotiated msize minus headerSize().
+ * @return A parser or an error for an unsupported version or unrepresentable message size.
  */
 Result<RequestParser>
 createRequestParser(Solace::StringView version, size_type maxPayloadSize) noexcept;

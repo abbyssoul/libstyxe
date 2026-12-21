@@ -1,9 +1,5 @@
 include(CheckCXXCompilerFlag)
 
-# Require at least C++17
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED on)
-
 # Checks for optional extra compiler options
 check_cxx_compiler_flag("-fvtable-verify" WITH_VTABLE_VERIFY)
 check_cxx_compiler_flag("-fstack-protector" WITH_STACK_PROTECTOR)
@@ -65,7 +61,7 @@ endif (WITH_WARN_STRICT_NULL_SENTINEL)
 
 # It's better to use fortify_sources if compiler supports it
 if (UNIX AND NOT APPLE)
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -D_FORTIFY_SOURCE=2")
+    add_compile_definitions($<$<CONFIG:Release>:_FORTIFY_SOURCE=2>)
 
     # Some extra defins for libstdc++:
 #    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -D_GLIBCXX_ASSERTIONS -D_GLIBCXX_DEBUG -D_GLIBCXX_SANITIZE_VECTOR")
@@ -88,18 +84,6 @@ endif (WITH_FRAME_POINTER)
 if (WITH_VTABLE_VERIFY)
     set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -fvtable-verify=std")
 endif (WITH_VTABLE_VERIFY)
-
-
-# ---------------------------------
-# Release Optimization flags
-# ---------------------------------
-set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -Ofast -D NDEBUG")
-
-if("${CMAKE_CXX_COMPILER_ID}" STREQUAL "GNU" AND NOT "MINGW")
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}  -fuse-ld=gold")
-    # Link time optimization: currently disabled as requires build system support.
-#    set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -fuse-linker-plugin -flto")
-endif()
 
 
 # ---------------------------------

@@ -38,6 +38,13 @@ static Error const kCannedErrors[] = {
 
 	CANNE(CannedError::NotEnoughData, "Ill-formed message: Declared frame size larger than message data received"),
 	CANNE(CannedError::MoreThenExpectedData, "Ill-formed message: Declared frame size less than message data received"),
+	CANNE(CannedError::TooManyWalkElements, "Too many walk elements"),
+	CANNE(CannedError::InvalidString, "Expected NUL-free UTF-8"),
+	CANNE(CannedError::InvalidStatSize, "Invalid stat record size"),
+	CANNE(CannedError::InvalidTag, "Invalid message tag"),
+	CANNE(CannedError::InvalidMessageSize, "Message size out of range"),
+	CANNE(CannedError::OutputTooSmall, "Insufficient output space"),
+	CANNE(CannedError::InvalidDirectoryEntry, "Invalid directory entry"),
 };
 
 

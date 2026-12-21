@@ -1,12 +1,7 @@
-cmake_minimum_required(VERSION 3.3)
-project(PackageTest CXX)
+cmake_minimum_required(VERSION 3.15)
+project(PackageTest LANGUAGES CXX)
 
-include(${CMAKE_BINARY_DIR}/conanbuildinfo.cmake)
-conan_basic_setup()
-
-# libstyxe requires at least C++17
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED on)
-
+find_package(libstyxe CONFIG REQUIRED)
 add_executable(example example.cpp)
-target_link_libraries(example ${CONAN_LIBS})
+target_compile_features(example PRIVATE cxx_std_17)
+target_link_libraries(example PRIVATE libstyxe::libstyxe)

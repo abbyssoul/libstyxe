@@ -15,106 +15,104 @@
 */
 
 #include "styxe/decoder.hpp"
+#include "styxe/errorDomain.hpp"
+#include "text.hpp"
 
 
 using namespace Solace;
 using namespace styxe;
 
 
-Result<Decoder&, Error>
+Solace::Result<Decoder&, Error>
 styxe::operator>> (Decoder& decoder, uint8& dest) {
 	auto result = decoder.buffer().readLE(dest);
 	if (!result) return result.moveError();
 
-	return Result<Decoder&, Error>{types::okTag, decoder};
+	return Solace::Result<Decoder&, Error>{types::okTag, decoder};
 }
 
 
-Result<Decoder&, Error>
+Solace::Result<Decoder&, Error>
 styxe::operator>> (Decoder& decoder, uint16& dest) {
 	auto result = decoder.buffer().readLE(dest);
 	if (!result) return result.moveError();
 
-	return Result<Decoder&, Error>{types::okTag, decoder};
+	return Solace::Result<Decoder&, Error>{types::okTag, decoder};
 }
 
-Result<Decoder&, Error>
+Solace::Result<Decoder&, Error>
 styxe::operator>> (Decoder& decoder, uint32& dest) {
 	auto result = decoder.buffer().readLE(dest);
 	if (!result) return result.moveError();
 
-	return Result<Decoder&, Error>{types::okTag, decoder};
+	return Solace::Result<Decoder&, Error>{types::okTag, decoder};
 }
 
-Result<Decoder&, Error>
+Solace::Result<Decoder&, Error>
 styxe::operator>> (Decoder& decoder, uint64& dest) {
 	auto result = decoder.buffer().readLE(dest);
 	if (!result) return result.moveError();
 
-	return Result<Decoder&, Error>{types::okTag, decoder};
+	return Solace::Result<Decoder&, Error>{types::okTag, decoder};
 }
 
-Result<Decoder&, Error>
+Solace::Result<Decoder&, Error>
 styxe::operator>> (Decoder& decoder, StringView& dest) {
 	auto& buffer = decoder.buffer();
+	var_datum_size_type size{};
+	auto count = buffer.readLE(size);
+	if (!count)
+		return count.moveError();
+	if (size > buffer.remaining())
+		return getCannedError(CannedError::NotEnoughData);
 
-	uint16 dataSize = 0;
-	auto result = buffer.readLE(dataSize)
-			.then([&]() -> Result<void, Error> {
-				auto b = reinterpret_cast<const char* >(buffer.viewRemaining().begin());
-				// Note: it is possible there is actully less then `dataSize` data in the buffer
-				StringView view{b, dataSize};
+	auto const bytes = buffer.viewRemaining().slice(0, size);
+	if (!isValidText(bytes))
+		return getCannedError(CannedError::InvalidString);
 
-				return buffer.advance(dataSize)
-						.then([&dest, &view]() {
-							// Note: only assign if advanced by `dataSize` bytes succesfully
-							dest = view;
-                        });
-            });
+	buffer.advance(size);
+	dest = StringView{bytes};
 
-	if (!result) return result.moveError();
-
-	return Result<Decoder&, Error>{types::okTag, decoder};
+	return Solace::Result<Decoder&, Error>{types::okTag, decoder};
 }
 
 
-Result<Decoder&, Error>
+Solace::Result<Decoder&, Error>
 styxe::operator>> (Decoder& decoder, MemoryView& data) {
 	auto& buffer = decoder.buffer();
-	styxe::size_type dataSize = 0;
+	size_type size{};
+	auto count = buffer.readLE(size);
+	if (!count)
+		return count.moveError();
+	if (size > buffer.remaining())
+		return getCannedError(CannedError::NotEnoughData);
 
-    // Read size of the following data.
-	auto result = buffer.readLE(dataSize)
-			.then([&]() {
-				data = buffer.viewRemaining().slice(0, dataSize);
-				return buffer.advance(dataSize);
-            });
-	if (!result) return result.moveError();
+	data = buffer.viewRemaining().slice(0, size);
+	buffer.advance(size);
 
-	return Result<Decoder&, Error>{types::okTag, decoder};
+	return Solace::Result<Decoder&, Error>{types::okTag, decoder};
 }
 
 
-Result<Decoder&, Error>
+Solace::Result<Decoder&, Error>
 styxe::operator>> (Decoder& decoder, WalkPath& path) {
 	auto& buffer = decoder.buffer();
-	WalkPath::size_type componentsCount = 0;
+	WalkPath::size_type count{};
+	auto result = buffer.readLE(count);
+	if (!result)
+		return result.moveError();
+	if (count > kMaxWalkElements)
+		return getCannedError(CannedError::TooManyWalkElements);
 
-	auto result = buffer.readLE(componentsCount)
-			.then([&]() {
-				path = WalkPath{componentsCount, buffer.viewRemaining()};
-				// Advance the byteReader:
-				ByteReader::size_type skip = 0;
-				for (auto segment : path) {
-					skip += sizeof(styxe::var_datum_size_type) + segment.size();
-				}
+	// Validate each length before constructing the lazy view. Tswrite has data after the path.
+	auto const bytes = buffer.viewRemaining();
+	for (WalkPath::size_type i = 0; i < count; ++i) {
+		StringView name;
+		auto segment = decoder >> name;
+		if (!segment)
+			return segment.moveError();
+	}
+	path = WalkPath{count, bytes.slice(0, bytes.size() - buffer.remaining())};
 
-				return buffer.advance(skip);
-			});
-
-	if (!result) return result.moveError();
-
-	return Result<Decoder&, Error>{types::okTag, decoder};
+	return Solace::Result<Decoder&, Error>{types::okTag, decoder};
 }
-
-

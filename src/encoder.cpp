@@ -16,6 +16,7 @@
 
 #include "styxe/encoder.hpp"
 #include "styxe/9p.hpp"
+#include "text.hpp"
 
 
 #include <solace/utils.hpp>  // narrow_cast
@@ -68,38 +69,53 @@ styxe::protocolSize(MemoryView const& value) noexcept {
 
 
 
-Encoder&
-styxe::operator<< (Encoder& encoder, uint8 value) {
-	encoder.buffer().writeLE(value);
+Encoder& Encoder::writeBytes(MemoryView bytes) {
+	if (ok() && bytes.size() != 0 && !_dest.write(bytes))
+		fail(CannedError::OutputTooSmall);
+
+	return *this;
+}
+
+namespace {
+
+template<typename T>
+Encoder& writeInteger(Encoder& encoder, T value) {
+	if (encoder.ok() && !encoder.buffer().writeLE(value))
+		encoder.fail(CannedError::OutputTooSmall);
+
 	return encoder;
+}
+
+}  // namespace
+
+Encoder& styxe::operator<< (Encoder& encoder, uint8 value) {
+	return writeInteger(encoder, value);
 }
 
 Encoder& styxe::operator<< (Encoder& encoder, uint16 value) {
-	encoder.buffer().writeLE(value);
-	return encoder;
+	return writeInteger(encoder, value);
 }
 
 Encoder& styxe::operator<< (Encoder& encoder, uint32 value) {
-	encoder.buffer().writeLE(value);
-	return encoder;
+	return writeInteger(encoder, value);
 }
 
 Encoder& styxe::operator<< (Encoder& encoder, uint64 value) {
-	encoder.buffer().writeLE(value);
-	return encoder;
+	return writeInteger(encoder, value);
 }
 
 Encoder& styxe::operator<< (Encoder& encoder, StringView str) {
-	encoder << str.size();
-	encoder.buffer().write(str.view());
+	if (encoder.ok() && !isValidText(str.view()))
+		return encoder.fail(CannedError::InvalidString);
 
-	return encoder;
+	encoder << str.size();
+	return encoder.writeBytes(str.view());
 }
 
-
 Encoder& styxe::operator<< (Encoder& encoder, MemoryView data) {
-	encoder << narrow_cast<size_type>(data.size());
-	encoder.buffer().write(data);
+	if (data.size() > std::numeric_limits<size_type>::max())
+		return encoder.fail(CannedError::InvalidMessageSize);
 
-	return encoder;
+	encoder << static_cast<size_type>(data.size());
+	return encoder.writeBytes(data);
 }

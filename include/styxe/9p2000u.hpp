@@ -47,19 +47,21 @@ struct StatEx: public Stat {
 };
 
 
-/** Encode a file stats into the output stream.
- * @param encoder Encoder used to encode the value.
- * @param value Value to encode.
- * @return Ref to the encoder for fluency.
- */
 inline
-Encoder& operator<< (Encoder& encoder, StatEx const& value) {
-	return encoder << static_cast<Stat const&>(value)
-				   << value.extension
-				   << value.n_uid
-				   << value.n_gid
-				   << value.n_muid;
+bool operator== (StatEx const& lhs, StatEx const& rhs) noexcept {
+	return static_cast<Stat const&>(lhs) == static_cast<Stat const&>(rhs) &&
+			lhs.extension == rhs.extension &&
+			lhs.n_uid == rhs.n_uid &&
+			lhs.n_gid == rhs.n_gid &&
+			lhs.n_muid == rhs.n_muid;
 }
+
+inline
+bool operator!= (StatEx const& lhs, StatEx const& rhs) noexcept {
+	return !(lhs == rhs);
+}
+
+Encoder& operator<< (Encoder& encoder, StatEx const& value);
 
 
 /** Decode a Stat struct from the stream.
@@ -67,14 +69,7 @@ Encoder& operator<< (Encoder& encoder, StatEx const& value) {
  * @param dest An address where to store decoded value.
  * @return Ref to the decoder or Error if operation has failed.
  */
-inline
-Solace::Result<Decoder&, Error> operator>> (Decoder& decoder, StatEx& dest) {
-	return decoder >> static_cast<Stat&>(dest)
-				   >> dest.extension
-				   >> dest.n_uid
-				   >> dest.n_gid
-				   >> dest.n_muid;
-}
+Solace::Result<Decoder&, Error> operator>> (Decoder& decoder, StatEx& dest);
 
 
 /// 9P2000.u protocol messages
@@ -120,7 +115,7 @@ struct Response {
 
 	/// Stat response
 	struct Stat {
-		var_datum_size_type dummySize;  //!< Dummy variable size of data.
+		var_datum_size_type statSize;  //!< Outer byte count including the inner length. Computed on write.
 		StatEx			data;			//!< File stat data
 	};
 };
@@ -139,16 +134,6 @@ messageTypeToString(Solace::byte type) noexcept {
 }
 
 }  // end of namespace _9P2000U
-
-
-inline
-size_type protocolSize(_9P2000U::StatEx const& value) noexcept {
-	return protocolSize(static_cast<Stat const&>(value))
-			+ protocolSize(value.extension)
-			+ protocolSize(value.n_uid)
-			+ protocolSize(value.n_gid)
-			+ protocolSize(value.n_muid);
-}
 
 
 /** Serialize Auth request message into a request writer stream.

@@ -69,7 +69,7 @@ struct P92000u_Responses : public TestHarnes {
 	getResponseOrFail() {
 		ByteReader reader{_writer.viewWritten()};
 
-		auto maybeParser = createResponseParser(kTestedVestion, kMaxMessageSize);
+		auto maybeParser = createResponseParser(kTestedVestion, kMaxMessageSize - headerSize());
 		if (!maybeParser) {
 			logFailure(maybeParser.getError());
 			return maybeParser.moveError();
@@ -116,7 +116,7 @@ struct P92000u_Requests : public TestHarnes {
 	getRequestOrFail() {
 		ByteReader reader{_writer.viewWritten()};
 
-		auto maybeParser = createRequestParser(kTestedVestion, kMaxMessageSize);
+		auto maybeParser = createRequestParser(kTestedVestion, kMaxMessageSize - headerSize());
 		if (!maybeParser) {
 			logFailure(maybeParser.getError());
 			return maybeParser.moveError();
@@ -160,7 +160,7 @@ protected:
 
 TEST_F(P92000u_Requests, createSessionAuth) {
 	RequestWriter writer{_writer};
-	writer << _9P2000U::Request::Auth{312, "User mcUsers", "Somewhere near", 7762};
+	writer << _9P2000U::Request::Auth{{312, "User mcUsers", "Somewhere near"}, 7762};
 
 	getRequestOrFail<_9P2000U::Request::Auth>()
 			.then([](_9P2000U::Request::Auth&& request) {
@@ -173,7 +173,7 @@ TEST_F(P92000u_Requests, createSessionAuth) {
 
 TEST_F(P92000u_Requests, createAttachRequest) {
 	RequestWriter writer{_writer};
-	writer << _9P2000U::Request::Attach{3310, 1841, "McFace", "close to u", 6277};
+	writer << _9P2000U::Request::Attach{{3310, 1841, "McFace", "close to u"}, 6277};
 
 	getRequestOrFail<_9P2000U::Request::Attach>()
 			.then([](_9P2000U::Request::Attach&& request) {
@@ -188,7 +188,7 @@ TEST_F(P92000u_Requests, createAttachRequest) {
 
 TEST_F(P92000u_Requests, createCreateRequest) {
 	RequestWriter writer{_writer};
-	writer << _9P2000U::Request::Create{1734, "mcFance", 11, OpenMode::EXEC, "Extra ext"};
+	writer << _9P2000U::Request::Create{{1734, "mcFance", 11, OpenMode::EXEC}, "Extra ext"};
 
 	getRequestOrFail<_9P2000U::Request::Create>()
 			.then([](_9P2000U::Request::Create&& request) {
@@ -218,7 +218,7 @@ TEST_F(P92000u_Requests, createWStatRequest) {
 TEST_F(P92000u_Responses, createErrorResponse) {
 	auto const testError = StringLiteral{"Something went right :)"};
 	ResponseWriter writer{_writer, 3};
-	writer << _9P2000U::Response::Error{testError, 9912};
+	writer << _9P2000U::Response::Error{{testError}, 9912};
 
 	getResponseOrFail<_9P2000U::Response::Error>()
 			.then([testError](_9P2000U::Response::Error&& response) {
@@ -247,7 +247,7 @@ TEST_F(P92000u_Responses, createStatResponse) {
 	_9P2000U::StatEx stat = randomStat();
 
 	ResponseWriter writer{_writer, 1};
-	writer << _9P2000U::Response::Stat{stat.size, stat};
+	writer << _9P2000U::Response::Stat{0, stat};
 
 	getResponseOrFail<_9P2000U::Response::Stat>()
 			.then([stat](_9P2000U::Response::Stat&& response) {
@@ -258,17 +258,17 @@ TEST_F(P92000u_Responses, createStatResponse) {
 TEST_F(P92000u_Responses, parseStatResponse) {
 	_9P2000U::Response::Stat statResponse;
 	statResponse.data = randomStat();
-	statResponse.dummySize = protocolSize(statResponse.data);
+	statResponse.statSize = protocolSize(statResponse.data);
 
 	styxe::Encoder encoder{_writer};
 	encoder << makeHeaderWithPayload(asByte(MessageType::RStat), 1,
-									 sizeof(statResponse.dummySize) + protocolSize(statResponse.data))
-			<< statResponse.dummySize
+									 sizeof(statResponse.statSize) + protocolSize(statResponse.data))
+			<< statResponse.statSize
 			<< statResponse.data;
 
 	getResponseOrFail<_9P2000U::Response::Stat>()
 			.then([statResponse](_9P2000U::Response::Stat&& response) {
-				ASSERT_EQ(statResponse.dummySize, response.dummySize);
+				ASSERT_EQ(statResponse.statSize, response.statSize);
 				ASSERT_EQ(statResponse.data, response.data);
 			});
 }

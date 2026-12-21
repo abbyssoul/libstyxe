@@ -170,7 +170,8 @@ bool operator== (Stat const& lhs, Stat const& rhs) noexcept {
 			lhs.qid == rhs.qid &&
 			lhs.size == rhs.size &&
 			lhs.type == rhs.type &&
-			lhs.uid == rhs.uid);
+			lhs.uid == rhs.uid &&
+			lhs.muid == rhs.muid);
 }
 
 inline
@@ -397,7 +398,7 @@ struct Response {
 	/// Walk response
 	struct Walk {
 		var_datum_size_type nqids;  //!< Number of qids returned
-		Qid qids[16];               //!< QIDs of the directories walked
+		Qid qids[kMaxWalkElements];               //!< QIDs of the directories walked
 	};
 
 	/// Open file response
@@ -438,7 +439,7 @@ struct Response {
 
 	/// Stat response
 	struct Stat {
-		var_datum_size_type dummySize;  //!< Dummy variable size of data.
+		var_datum_size_type statSize;  //!< Outer byte count including the inner length. Computed on write.
 		::styxe::Stat data;				//!< File stat data
 	};
 
@@ -451,6 +452,8 @@ struct Response {
 
 size_type protocolSize(Qid const& value) noexcept;
 size_type protocolSize(Stat const& value) noexcept;
+namespace _9P2000U { struct StatEx; }
+size_type protocolSize(_9P2000U::StatEx const& value) noexcept;
 
 
 /**
@@ -498,9 +501,10 @@ struct DirListingWriter {
 	/**
 	 * @brief Encode directory entry into response message
 	 * @param stat Directory entry stat.
-	 * @return True if more entries can be encoded.
+	 * @return True if this entry was skipped or written. Stop at the first false result.
 	 */
 	bool encode(Stat const& stat);
+	bool encode(_9P2000U::StatEx const& stat);
 
 	/// Update response writer with the current payload size.
 	void updateDataSize();
@@ -510,12 +514,13 @@ struct DirListingWriter {
 	 */
 	constexpr auto bytesTraversed() const noexcept { return _bytesTraversed; }
 
-	/** Get number of bytes travesed.
-	 * @return Number of bytes seen so far.
-	 */
+	/// Number of complete entry bytes in this response.
 	constexpr auto bytesEncoded() const noexcept { return _bytesEncoded; }
 
 private:
+	template<typename StatType>
+	bool encodeEntry(StatType const& stat);
+
 	Solace::ByteWriter::size_type	_dataPosition;
 
 	/// Number of bytes traversed so far.
@@ -549,21 +554,7 @@ Encoder& operator<< (Encoder& encoder, Qid value) {
  * @param value Value to encode.
  * @return Ref to the encoder for fluency.
  */
-inline
-Encoder& operator<< (Encoder& encoder, Stat const& value) {
-	return encoder << value.size
-				   << value.type
-				   << value.dev
-				   << value.qid
-				   << value.mode
-				   << value.atime
-				   << value.mtime
-				   << value.length
-				   << value.name
-				   << value.uid
-				   << value.gid
-				   << value.muid;
-}
+Encoder& operator<< (Encoder& encoder, Stat const& value);
 
 
 /** Encode a list of qids into the output stream.
@@ -573,6 +564,9 @@ Encoder& operator<< (Encoder& encoder, Stat const& value) {
  */
 inline
 Encoder& operator<< (Encoder& encoder, Solace::ArrayView<Qid> value) {
+	if (value.size() > kMaxWalkElements)
+		return encoder.fail(CannedError::TooManyWalkElements);
+
 	// Encode variable datum size first:
 	encoder << Solace::narrow_cast<var_datum_size_type>(value.size());
 
@@ -586,6 +580,9 @@ Encoder& operator<< (Encoder& encoder, Solace::ArrayView<Qid> value) {
 
 inline
 Encoder& operator<< (Encoder& encoder, WalkPath const& path) {
+	if (path.size() > kMaxWalkElements)
+		return encoder.fail(CannedError::TooManyWalkElements);
+
 	// Encode variable datum size first:
 	encoder << path.size();
 	// Datum
@@ -615,21 +612,7 @@ Solace::Result<Decoder&, Error> operator>> (Decoder& decoder, Qid& dest) {
  * @param dest An address where to store decoded value.
  * @return Ref to the decoder or Error if operation has failed.
  */
-inline
-Solace::Result<Decoder&, Error> operator>> (Decoder& decoder, Stat& dest) {
-	return decoder >> dest.size
-				   >> dest.type
-				   >> dest.dev
-				   >> dest.qid
-				   >> dest.mode
-				   >> dest.atime
-				   >> dest.mtime
-				   >> dest.length
-				   >> dest.name
-				   >> dest.uid
-				   >> dest.gid
-				   >> dest.muid;
-}
+Solace::Result<Decoder&, Error> operator>> (Decoder& decoder, Stat& dest);
 
 
 /**

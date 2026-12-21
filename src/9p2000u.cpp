@@ -16,8 +16,7 @@
 
 #include "styxe/9p2000u.hpp"
 
-#include "parse_helper.hpp"
-#include "write_helper.hpp"
+#include "stat_helper.hpp"
 
 using namespace Solace;
 using namespace styxe;
@@ -56,7 +55,7 @@ styxe::operator<< (RequestWriter& writer, _9P2000U::Request::Create const& messa
 
 RequestWriter&
 styxe::operator<< (RequestWriter& writer, _9P2000U::Request::WStat const& message) {
-	return encode(writer, message, message.fid, message.stat);
+	return encodeStatMessage(writer, message, message.stat, message.fid);
 }
 
 
@@ -68,7 +67,7 @@ styxe::operator<< (ResponseWriter& writer, _9P2000U::Response::Error const& mess
 
 ResponseWriter&
 styxe::operator<< (ResponseWriter& writer, _9P2000U::Response::Stat const& message) {
-	return encode(writer, message, message.dummySize, message.data);
+	return encodeStatMessage(writer, message, message.data);
 }
 
 
@@ -100,7 +99,8 @@ styxe::operator>> (ByteReader& data, _9P2000U::Request::Create& dest) {
 
 styxe::Result<ByteReader&>
 styxe::operator>> (ByteReader& data, _9P2000U::Request::WStat& dest) {
-	return decode(data, dest.fid, dest.stat);
+	var_datum_size_type statSize{};
+	return decodeStatMessage(data, statSize, dest.stat, dest.fid);
 }
 
 
@@ -114,5 +114,23 @@ styxe::operator>> (ByteReader& data, _9P2000U::Response::Error& dest) {
 
 styxe::Result<ByteReader&>
 styxe::operator>> (ByteReader& data, _9P2000U::Response::Stat& dest) {
-	return decode(data, dest.dummySize, dest.data);
+	return decodeStatMessage(data, dest.statSize, dest.data);
+}
+
+size_type styxe::protocolSize(_9P2000U::StatEx const& value) noexcept {
+	return protocolSize(static_cast<Stat const&>(value))
+			+ protocolSize(value.extension)
+			+ protocolSize(value.n_uid)
+			+ protocolSize(value.n_gid)
+			+ protocolSize(value.n_muid);
+}
+
+Encoder&
+styxe::_9P2000U::operator<< (Encoder& encoder, StatEx const& value) {
+	return writeStat(encoder, value, value.extension, value.n_uid, value.n_gid, value.n_muid);
+}
+
+styxe::Result<Decoder&>
+styxe::_9P2000U::operator>> (Decoder& decoder, StatEx& dest) {
+	return readStat(decoder, dest, dest.extension, dest.n_uid, dest.n_gid, dest.n_muid);
 }

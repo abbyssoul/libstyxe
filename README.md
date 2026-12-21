@@ -29,7 +29,6 @@ message size (`msize`). This example encodes the request and passes the same byt
 server-side parser. It returns zero when both fields match.
 
 ```cpp
-#include <array>
 #include <styxe/styxe.hpp>
 
 int main() {
@@ -41,8 +40,11 @@ int main() {
 	writer << styxe::Request::Version{msize, styxe::_9P2000L::kProtocolVersion};
 
 	// Pass the encoded bytes straight to the server in memory.
-	auto const frame = output.viewWritten();
-	Solace::ByteReader input{frame};
+	auto const frame = writer.finish();
+	if (!frame) {
+		return 1;
+	}
+	Solace::ByteReader input{frame.unwrap()};
 	auto const header = styxe::parseMessageHeader(input);
 	if (!header) {
 		return 1;
@@ -60,9 +62,13 @@ int main() {
 ```
 
 The [libsolace](https://github.com/abbyssoul/libsolace) reader and writer use memory you supply.
-Here, `storage` has room for 8 KiB, but `output.viewWritten()` contains just **21 bytes**.
+Here, `storage` has room for 8 KiB, and the returned frame contains **21 bytes**.
 Those are the bytes your transport would send. On receipt, wrap one complete message in a
 `Solace::ByteReader`.
+
+**Check `finish()` before sending.** It returns a view of the current frame or the first encoding
+error. A failed message is rolled back to its starting position. Create a fresh writer after an error.
+When using a raw `Encoder`, check `status()` and discard incomplete output yourself.
 
 **Keep the buffer alive.** Parsed strings and byte ranges can refer to the input buffer. Finish using
 those views before you overwrite or release the buffer. For asynchronous sends, keep the output bytes
@@ -97,11 +103,26 @@ for the full interfaces. The [9pdecode example](examples/9pdecode.cpp) reads mes
 standard input. The [corpus generator](examples/9p-corpus.cpp) and [fuzz harness](examples/9p-fuzz-parser.cpp)
 show how to exercise the protocol without a server.
 
+See [examples and fuzz testing](docs/examples.md) for corpus generation and replay.
+
+## Wire compatibility
+
+- The parsers require exactly one complete payload, NUL-free UTF-8 strings and at most 16 walk
+  elements. File data remains binary. Linux directory replies must contain complete entries.
+- `Rstat` and `Twstat` include both byte counts. Writers calculate them from the fields.
+  In base and Unix `Response::Stat`, the outer count is now named `statSize` (formerly `dummySize`).
+- 9P2000.L uses link opcodes 70 and 71, and `Tfsync` includes a 32-bit `datasync` field that defaults
+  to zero. Use the Linux operations for opening, creating, metadata and errors. The parser accepts
+  only the operations listed in the [Linux protocol](docs/9p2000.L.txt).
+- 9P2000.e session requests and replies use `kNoTag`. The application must send a session request
+  immediately after successful version negotiation if it wants to restore a session.
+
 ## Build and test
 
-The repository build uses a C++17 compiler, CMake 3.12 or later, Make, Ninja and **Conan 1.x**.
-The [Conan recipe](conanfile.py) requires `libsolace/0.4.1@abbyssoul/stable` and GoogleTest
-(`gtest/1.10.0`). Make sure your Conan cache or configured remotes can supply both packages.
+Use a C++17 compiler, Git, CMake 3.15 or later, Make, Ninja and **Conan 2**.
+If you need Conan, install it in a Python virtual environment with
+`python -m pip install 'conan>=2.10,<3'`. Run `conan profile detect` once if you have no default
+profile. Check that `conan profile show` matches the compiler you intend to use.
 
 ```sh
 ./configure
@@ -110,16 +131,40 @@ make test
 make examples
 ```
 
-For a debug build with sanitizers, use `./configure --enable-debug --enable-sanitizer` before `make`.
+The Make wrapper exports the [libsolace recipe](conan/libsolace/conanfile.py), installs dependencies
+with Conan and configures CMake in `build/Release`. The first build needs Git access to libsolace
+and a Conan remote providing GoogleTest 1.15.0. To use a local Git mirror, set
+`LIBSOLACE_REPOSITORY` to its absolute path. The recipe checks out the pinned 0.4.1 commit in the
+Conan cache. With the sources cached, use `make CONAN_FLAGS=--no-remote test` for an offline build.
+
+For a separate build in `build/Debug`, run `./configure --enable-debug --enable-sanitizer` followed
+by `make test`. Use `./configure --conan-profile=<name>` to select another host profile.
 Run `make doc` to generate the API reference with Doxygen.
 
-To use libstyxe in another project, include `<styxe/styxe.hpp>` and link against `styxe` and
-`solace`. The repository also includes a [Conan consumer example](test_package/).
+## Build a Conan package
+
+To build the library, run the unit suite and verify the installed package with a
+[consumer project](test_package/), run these commands from the repository root.
+
+```sh
+conan export conan/libsolace
+conan create . -s compiler.cppstd=17 --build=missing
+```
+
+Use `-o 'libstyxe/*:shared=True'` for a shared library. A consumer using Conan's `CMakeDeps`
+can include `<styxe/styxe.hpp>` and link the imported target, which also supplies libsolace.
+
+```cmake
+find_package(libstyxe CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE libstyxe::libstyxe)
+```
 
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the patch workflow and [coding conventions](docs/coding_convention.md)
-for the project's C++ style. Run `make codecheck` before submitting code changes.
+for the project's C++ style. Run `make codecheck` with cpplint and Cppcheck installed before
+submitting code changes. The [libsolace refresh notes](docs/libsolace-notes.md) describe proposed
+improvements to the underlying buffer and string APIs.
 
 ## License
 

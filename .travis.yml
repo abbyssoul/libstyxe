@@ -46,7 +46,7 @@ before_install:
   - echo -n | openssl s_client -connect https://scan.coverity.com:443 | sed -ne '/-BEGIN CERTIFICATE-/,/-END CERTIFICATE-/p' | sudo tee -a /etc/ssl/certs/ca-
   - sudo -H pip3 install --upgrade pip
   - sudo -H pip3 install cpplint cpp-coveralls
-  - sudo -H pip3 install conan --upgrade
+  - sudo -H pip3 install 'conan>=2.10,<3' --upgrade
   - gem install coveralls-lcov
 
 install:
@@ -58,9 +58,7 @@ install:
   - $CXX --version
   - ld --version
   - conan --version
-  - conan profile new default --detect
-  - conan profile update settings.compiler.libcxx=libstdc++11 default
-  - conan remote add abyss https://api.bintray.com/conan/abbyssoul/public-conan
+  - conan profile detect
 
 script:
   - ./configure --enable-debug --enable-coverage --enable-sanitizer && make clean;

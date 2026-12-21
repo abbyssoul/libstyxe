@@ -15,100 +15,92 @@
 */
 
 #include "styxe/styxe.hpp"
+#include "fuzzInput.hpp"
 
-#include <solace/output_utils.hpp>
-
-#include <vector>
-#include <iostream>
+#include <cstdlib>
 #include <fstream>
-#include <iomanip>
-
+#include <iostream>
 
 using namespace Solace;
 using namespace styxe;
 
+namespace {
 
-void dispayRequest(RequestMessage&&) { /*no-op*/ }
-void dispayResponse(ResponseMessage&&) { /*no-op*/ }
+template<typename Writer, typename Message>
+void checkFrame(MemoryView input, ByteReader const& reader, Tag tag, Message const& message) {
+	if (reader.hasRemaining())
+		std::abort();
+
+	std::vector<byte> storage(input.size());
+	ByteWriter output{wrapMemory(storage.data(), storage.size())};
+	Writer writer{output, tag};
+	std::visit([&writer](auto const& value) { writer << value; }, message);
+
+	auto const frame = writer.finish();
+	if (!frame || frame.unwrap() != input)
+		std::abort();
+}
+
+}  // namespace
 
 
 extern "C"
-int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
-    ByteReader reader{wrapMemory(data, size)};
+int LLVMFuzzerTestOneInput(uint8_t const* data, std::size_t size) {
+	if (size > kMaxMessageSize)
+		return 0;
 
-    // Case1: parse message header
-	auto maybeReqParser = createRequestParser(_9P2000E::kProtocolVersion, size);
-	if (!maybeReqParser) {
-		std::cerr << "Failed to create parser: " << maybeReqParser.getError() << std::endl;
-		return EXIT_FAILURE;
+	auto const input = wrapMemory(data, size);
+	ByteReader reader{input};
+	auto const parsed = parseMessageHeader(reader);
+	if (!parsed)
+		return 0;
+
+	auto const header = parsed.unwrap();
+	auto const limit = kMaxMessageSize - headerSize();
+	for (auto const version : {kProtocolVersion, _9P2000U::kProtocolVersion,
+								_9P2000E::kProtocolVersion, _9P2000L::kProtocolVersion}) {
+		ByteReader payload{reader.viewRemaining()};
+		if (header.type % 2 == 0) {
+			auto const parser = createRequestParser(version, limit);
+			auto const request = parser.unwrap().parseRequest(header, payload);
+			if (request)
+				checkFrame<RequestWriter>(input, payload, header.tag, request.unwrap());
+		} else {
+			auto const parser = createResponseParser(version, limit);
+			auto const response = parser.unwrap().parseResponse(header, payload);
+			if (response)
+				checkFrame<ResponseWriter>(input, payload, header.tag, response.unwrap());
+		}
 	}
-
-	auto maybeRespParser = createResponseParser(_9P2000E::kProtocolVersion, size);
-	if (!maybeRespParser) {
-		std::cerr << "Failed to create parser: " << maybeRespParser.getError() << std::endl;
-		return EXIT_FAILURE;
-	}
-
-
-	auto& tparser = *maybeReqParser;
-	auto& rparser = *maybeRespParser;
-
-	parseMessageHeader(reader)
-			.then([&](MessageHeader&& header) {
-				bool const isRequest = ((header.type % 2) == 0);
-				if (isRequest) {
-					tparser.parseRequest(header, reader)
-							.then(dispayRequest);
-				} else {
-					rparser.parseResponse(header, reader)
-							.then(dispayResponse);
-				}
-	});
-
-    return 0;  // Non-zero return values are reserved for future use.
+	return 0;
 }
-
-
-inline
-void readDataAndTest(std::istream& in) {
-    std::vector<uint8_t> buf;
-	buf.reserve(kMaxMessageSize);
-
-    in.read(reinterpret_cast<char*>(buf.data()), buf.size());
-    size_t const got = in.gcount();
-
-    buf.resize(got);
-    buf.shrink_to_fit();
-
-    LLVMFuzzerTestOneInput(buf.data(), got);
-}
-
 
 
 #if defined(__AFL_COMPILER)
-
-int main(int argc, char* argv[]) {
+int main() {
 #if defined(__AFL_LOOP)
-   while (__AFL_LOOP(1000))
+	while (__AFL_LOOP(1000))
 #endif
-    {
-        readDataAndTest(std::cin);
-   }
+	{
+		std::cin.clear();
+		readFuzzInput(std::cin, LLVMFuzzerTestOneInput);
+	}
+	return EXIT_SUCCESS;
 }
+#elif !defined(STYXE_LIBFUZZER)
+int main(int argc, char const* argv[]) {
+	if (argc < 2) {
+		std::cerr << "Usage: " << argv[0] << " <input file>...\n";
+		return EXIT_FAILURE;
+	}
 
-#else  // __AFL_COMPILER
-
-int main(int argc, const char **argv) {
-    if (argc < 2) {
-        std::cout << "Usage: " << argv[0] << "fuzz <input file>..." << std::endl;
-        return EXIT_FAILURE;
-    }
-
-    for (int i = 1; i < argc; ++i) {
-        std::ifstream input(argv[i]);
-        readDataAndTest(input);
-    }
-
-    return EXIT_SUCCESS;
+	for (auto i = 1; i < argc; ++i) {
+		std::ifstream input{argv[i], std::ios::binary};
+		if (!input || !readFuzzInput(input, LLVMFuzzerTestOneInput)) {
+			std::cerr << "Cannot read " << argv[i] << " as one frame of at most " << kMaxMessageSize << " bytes\n";
+			return EXIT_FAILURE;
+		}
+	}
+	return EXIT_SUCCESS;
 }
-#endif  // __AFL_COMPILER
+#endif

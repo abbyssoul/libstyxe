@@ -64,7 +64,7 @@ enum class MessageType : Solace::byte {
 	Rlock,
 	Tgetlock = 54,
 	Rgetlock,
-	Tlink = 60,
+	Tlink = 70,
 	Rlink,
 	Tmkdir = 72,
 	Rmkdir,
@@ -251,6 +251,7 @@ struct Request {
 	/// Tell the server to flush any cached data associated with a fid, previously opened with lopen.
 	struct FSync {
 		Fid fid;  //!< Fid of the file, previously opened with lopen, to flush IO operations for.
+		Solace::uint32 datasync{0};  //!< Nonzero for a data-only sync.
 	};
 
 	/// Acquire or release a POSIX record lock

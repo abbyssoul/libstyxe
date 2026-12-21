@@ -18,7 +18,7 @@
 #include "styxe/messageParser.hpp"
 #include "styxe/version.hpp"
 
-#include "parse_helper.hpp"
+#include "stat_helper.hpp"
 
 #include <solace/assert.hpp>
 #include <algorithm>  // std::min
@@ -56,14 +56,17 @@ styxe::Result<ByteReader&>
 styxe::operator>> (ByteReader& data, Response::Walk& dest) {
 	Decoder decoder{data};
 
-	// FIXME: Response::Walk can't hold more then 16 qids!
-	auto result = decoder >> dest.nqids;
-	for (decltype(dest.nqids) i = 0; i < dest.nqids && result; ++i) {
-		result = decoder >> dest.qids[i];
-	}
+	auto count = decoder >> dest.nqids;
+	if (!count)
+		return count.moveError();
+	if (dest.nqids > kMaxWalkElements)
+		return getCannedError(CannedError::TooManyWalkElements);
 
-	if (!result)
-		return result.moveError();
+	for (var_datum_size_type i = 0; i < dest.nqids; ++i) {
+		auto result = decoder >> dest.qids[i];
+		if (!result)
+			return result.moveError();
+	}
 
 	return styxe::Result<ByteReader&>{types::okTag, data};
 }
@@ -111,7 +114,7 @@ styxe::operator>> (ByteReader& data, Response::Write& dest) {
 
 styxe::Result<ByteReader&>
 styxe::operator>> (ByteReader& data, Response::Stat& dest) {
-	return decode(data, dest.dummySize, dest.data);
+	return decodeStatMessage(data, dest.statSize, dest.data);
 }
 
 styxe::Result<ByteReader&>
@@ -192,7 +195,8 @@ styxe::operator>> (ByteReader& data, Request::Stat& dest) {
 
 styxe::Result<ByteReader&>
 styxe::operator>> (ByteReader& data, Request::WStat& dest) {
-	return decode(data, dest.fid, dest.stat);
+	var_datum_size_type statSize{};
+	return decodeStatMessage(data, statSize, dest.stat, dest.fid);
 }
 
 
@@ -231,4 +235,14 @@ styxe::messageTypeToString(byte type) noexcept {
 	}
 
 	return "Unsupported";
+}
+
+Encoder&
+styxe::operator<< (Encoder& encoder, Stat const& value) {
+	return writeStat(encoder, value);
+}
+
+styxe::Result<Decoder&>
+styxe::operator>> (Decoder& decoder, Stat& dest) {
+	return readStat(decoder, dest);
 }

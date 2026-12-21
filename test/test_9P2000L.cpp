@@ -40,7 +40,7 @@ struct P92000L_Responses : public TestHarnes {
 	getResponseOrFail() {
 		ByteReader reader{_writer.viewWritten()};
 
-		auto maybeParser = createResponseParser(kTestedVestion, kMaxMessageSize);
+		auto maybeParser = createResponseParser(kTestedVestion, kMaxMessageSize - headerSize());
 		if (!maybeParser) {
 			logFailure(maybeParser.getError());
 			return maybeParser.moveError();
@@ -87,7 +87,7 @@ struct P92000L_Requests : public TestHarnes {
 	getRequestOrFail() {
 		ByteReader reader{_writer.viewWritten()};
 
-		auto maybeParser = createRequestParser(kTestedVestion, kMaxMessageSize);
+		auto maybeParser = createRequestParser(kTestedVestion, kMaxMessageSize - headerSize());
 		if (!maybeParser) {
 			logFailure(maybeParser.getError());
 			return maybeParser.moveError();
@@ -616,8 +616,7 @@ TEST_F(P92000L_Responses, xAttrCreate) {
 
 TEST_F(P92000L_Responses, readDir) {
 	char buffer[127];
-	MutableMemoryView data = wrapMemory(buffer);
-	ByteWriter dirStream{data};
+	ByteWriter dirStream{wrapMemory(buffer)};
 	_9P2000L::DirEntry entry{
 		randomQid(),
 				0,
@@ -627,6 +626,8 @@ TEST_F(P92000L_Responses, readDir) {
 
 	styxe::Encoder encoder{dirStream};
 	encoder << entry;
+	ASSERT_TRUE(encoder.status());
+	auto const data = dirStream.viewWritten();
 
 	ResponseWriter writer{_writer, 3};
 	writer << _9P2000L::Response::ReadDir{data};

@@ -18,6 +18,10 @@
 #define STYXE_ENCODER_HPP
 
 
+#include "errorDomain.hpp"
+
+#include <optional>
+#include <type_traits>
 #include <solace/stringView.hpp>
 #include <solace/byteWriter.hpp>
 
@@ -52,7 +56,42 @@ struct Encoder {
 	 */
 	constexpr Solace::ByteWriter& buffer() noexcept { return _dest; }
 
+	/// Preserve the first failure across a chain of insertions.
+	Encoder& fail(CannedError error) noexcept {
+		if (!_error)
+			_error = error;
+		return *this;
+	}
+
+	constexpr bool ok() const noexcept { return !_error; }
+
+	[[nodiscard]] Result<void> status() const noexcept {
+		if (_error)
+			return getCannedError(*_error);
+		return Solace::Ok();
+	}
+
+	/// Append bytes without a length prefix.
+	Encoder& writeBytes(Solace::MemoryView bytes);
+
+	/// Replace an already written field without moving the append position.
+	template<typename T>
+	void patch(Solace::ByteWriter::size_type position, T value) {
+		static_assert(std::is_unsigned_v<T>, "Only unsigned integer fields can be patched");
+		if (!ok())
+			return;
+		auto const end = _dest.position();
+		if (position > end || sizeof(T) > end - position || !_dest.position(position)) {
+			fail(CannedError::OutputTooSmall);
+			return;
+		}
+		*this << value;
+		if (!_dest.position(end))
+			fail(CannedError::OutputTooSmall);
+	}
+
 private:
+	std::optional<CannedError> _error;
 
 	/// Output byte stream to write data to.
     Solace::ByteWriter& _dest;

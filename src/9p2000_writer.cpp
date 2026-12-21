@@ -17,7 +17,7 @@
 #include "styxe/9p2000.hpp"
 #include "styxe/encoder.hpp"
 
-#include "write_helper.hpp"
+#include "stat_helper.hpp"
 
 
 using namespace Solace;
@@ -52,7 +52,12 @@ styxe::operator<< (ResponseWriter& writer, Response::Attach const& message) {
 
 ResponseWriter&
 styxe::operator<< (ResponseWriter& writer, Response::Walk const& response) {
-	auto& e = writer.messageTypeOf<std::decay_t<decltype(response)>>();
+	if (response.nqids > kMaxWalkElements) {
+		writer.rejectMessage(CannedError::TooManyWalkElements);
+		return writer;
+	}
+
+	auto& e = writer.messageTypeOf<Response::Walk>();
 	e << response.nqids;
 
 	for (decltype(response.nqids) i = 0; i < response.nqids; ++i) {
@@ -101,7 +106,7 @@ styxe::operator<< (ResponseWriter& writer, Response::Remove const& message) {
 
 ResponseWriter&
 styxe::operator<< (ResponseWriter& writer, Response::Stat const& message) {
-	return encode(writer, message, message.dummySize, message.data);
+	return encodeStatMessage(writer, message, message.data);
 }
 
 
@@ -185,7 +190,7 @@ styxe::operator<< (RequestWriter& writer, Request::Stat const& message) {
 
 RequestWriter&
 styxe::operator<< (RequestWriter& writer, Request::WStat const& message) {
-	return encode(writer, message, message.fid, message.stat);
+	return encodeStatMessage(writer, message, message.stat, message.fid);
 }
 
 
@@ -274,34 +279,47 @@ DirListingWriter::DirListingWriter(ResponseWriter& writer, Solace::uint32 maxByt
 
 
 void DirListingWriter::updateDataSize() {
-	auto& buffer = _writer.encoder().buffer();
-
-	auto const finalPos = buffer.position();
-	auto const dataSize = narrow_cast<size_type>(finalPos - _dataPosition - protocolSize(size_type{}));
-	buffer.position(_dataPosition);  // Reset output stream to the start position
-	_writer.encoder() << dataSize;
-	buffer.position(finalPos);  // Reset output stream to the final position
+	_writer.encoder().patch(_dataPosition, _bytesEncoded);
 	_writer.updateMessageSize();
 }
 
 
-bool DirListingWriter::encode(Stat const& stat) {
-	auto const protoSize = ::protocolSize(stat);
-    // Keep count of how many data we have traversed.
-    _bytesTraversed += protoSize;
-	if (_bytesTraversed <= _offset) {  // Client is only interested in data pass the offset.
-        return true;
-    }
+template<typename StatType>
+bool DirListingWriter::encodeEntry(StatType const& stat) {
+	auto& encoder = _writer.encoder();
+	if (!encoder.ok())
+		return false;
 
-    // Keep track of much data will end up in a buffer to prevent overflow.
-    _bytesEncoded += protoSize;
-	if (_bytesEncoded > _maxBytes) {
-        return false;
-    }
+	auto const length = protocolSize(stat);
+	if (_bytesTraversed < _offset) {
+		if (length > _offset - _bytesTraversed)
+			return false;  // Offset falls inside this entry.
 
-    // Only encode the data if we have some room left, as specified by 'count' arg.
-	_writer.encoder() << stat;
+		_bytesTraversed += length;
+		return true;
+	}
 
+	if (length > _maxBytes - _bytesEncoded || length > encoder.buffer().remaining())
+		return false;
+
+	encoder << stat;
+	if (!encoder.ok()) {
+		_writer.updateMessageSize();
+		return false;
+	}
+
+	_bytesTraversed += length;
+	_bytesEncoded += length;
 	updateDataSize();
-    return true;
+	return encoder.ok();
+}
+
+
+bool DirListingWriter::encode(Stat const& stat) {
+	return encodeEntry(stat);
+}
+
+
+bool DirListingWriter::encode(_9P2000U::StatEx const& stat) {
+	return encodeEntry(stat);
 }

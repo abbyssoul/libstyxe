@@ -35,6 +35,9 @@ using Tag = Solace::uint16;
 /** Type of file identifiers client uses to identify a ``current file`` on the server*/
 using Fid = Solace::uint32;
 
+/// Maximum number of names or QIDs in a single walk.
+inline constexpr var_datum_size_type kMaxWalkElements = 16;
+
 /** A contigues sequence of string used by the protocol to encode a path */
 using WalkPath = Solace::VariableSpan<Solace::StringView, var_datum_size_type, Solace::EncoderType::LittleEndian>;
 

@@ -17,6 +17,8 @@
 #include "styxe/messageParser.hpp"
 #include "styxe/decoder.hpp"
 
+#include <limits>
+
 using namespace Solace;
 using namespace styxe;
 
@@ -104,7 +106,7 @@ getRequestParserTable() noexcept {
 	FILL_REQUEST(Remove);
 	FILL_REQUEST(Stat);
 	FILL_REQUEST(WStat);
-#undef FILL_RESPONSE
+#undef FILL_REQUEST
 
 	return table;
 }
@@ -202,7 +204,12 @@ namespace styxe::_9P2000L {
 
 RequestParseTable
 getRequestParserTable() noexcept {
-	auto table = _9P2000U::getRequestParserTable();
+	auto table = getBlankRequestParserTable();
+	auto const common = _9P2000U::getRequestParserTable();
+	using Base = ::styxe::MessageType;
+	for (auto const type : {Base::TVersion, Base::TAuth, Base::TAttach, Base::TFlush, Base::TWalk,
+							Base::TRead, Base::TWrite, Base::TClunk, Base::TRemove})
+		table[asByte(type)] = common[asByte(type)];
 
 	table[asByte(MessageType::Tstatfs)] = parseRequest<Request::StatFS>;
 	table[asByte(MessageType::Tlopen)] = parseRequest<Request::LOpen>;
@@ -230,7 +237,12 @@ getRequestParserTable() noexcept {
 
 ResponseParseTable
 getResponseParserTable() noexcept {
-	auto table = _9P2000U::getResponseParserTable();
+	auto table = getBlankResponseParserTable();
+	auto const common = _9P2000U::getResponseParserTable();
+	using Base = ::styxe::MessageType;
+	for (auto const type : {Base::RVersion, Base::RAuth, Base::RAttach, Base::RFlush, Base::RWalk,
+							Base::RRead, Base::RWrite, Base::RClunk, Base::RRemove})
+		table[asByte(type)] = common[asByte(type)];
 
 	table[asByte(MessageType::Rlerror)] = parseResponse<Response::LError>;
 	table[asByte(MessageType::Rstatfs)] = parseResponse<Response::StatFS>;
@@ -329,6 +341,9 @@ styxe::parseVersionRequest(MessageHeader header, ByteReader& data, size_type max
 	if (!result)
 		return result.moveError();
 
+	if (data.hasRemaining())
+		return getCannedError(CannedError::MoreThenExpectedData);
+
 	return styxe::Result<Request::Version>{types::okTag, in_place, mv(version)};
 }
 
@@ -341,7 +356,14 @@ ResponseParser::parseResponse(MessageHeader header, ByteReader& data) const {
 		return isValid.moveError();
 
 	auto& decoder = _versionedResponseParser[header.type];
-	return decoder(data);
+	if (decoder == ::parseResponse<_9P2000E::Response::Session> && header.tag != kNoTag)
+		return getCannedError(CannedError::InvalidTag);
+
+	auto result = decoder(data);
+	if (result && data.hasRemaining())
+		return getCannedError(CannedError::MoreThenExpectedData);
+
+	return result;
 }
 
 
@@ -352,7 +374,14 @@ RequestParser::parseRequest(MessageHeader header, ByteReader& data) const {
 		return isValid.moveError();
 
 	auto& decoder = _versionedRequestParser[header.type];
-	return decoder(data);
+	if (decoder == ::parseRequest<_9P2000E::Request::Session> && header.tag != kNoTag)
+		return getCannedError(CannedError::InvalidTag);
+
+	auto result = decoder(data);
+	if (result && data.hasRemaining())
+		return getCannedError(CannedError::MoreThenExpectedData);
+
+	return result;
 }
 
 
@@ -365,6 +394,9 @@ ParserBase::messageName(byte messageType) const noexcept {
 
 styxe::Result<ResponseParser>
 styxe::createResponseParser(Solace::StringView version, size_type maxPayloadSize) noexcept {
+	if (maxPayloadSize > std::numeric_limits<size_type>::max() - headerSize())
+		return getCannedError(CannedError::InvalidMessageSize);
+
 	if (version == kProtocolVersion) {
 		return styxe::Result<ResponseParser>{types::okTag, in_place, maxPayloadSize,
 					messageTypeToString,
@@ -390,6 +422,9 @@ styxe::createResponseParser(Solace::StringView version, size_type maxPayloadSize
 
 styxe::Result<RequestParser>
 styxe::createRequestParser(StringView version, size_type maxPayloadSize) noexcept {
+	if (maxPayloadSize > std::numeric_limits<size_type>::max() - headerSize())
+		return getCannedError(CannedError::InvalidMessageSize);
+
 	if (version == kProtocolVersion) {
 		return styxe::Result<RequestParser>{types::okTag, in_place, maxPayloadSize,
 					messageTypeToString,

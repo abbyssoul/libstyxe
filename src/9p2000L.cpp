@@ -172,9 +172,8 @@ RequestWriter& styxe::operator<< (RequestWriter& writer, _9P2000L::Request::Read
 			message.count);
 }
 
-RequestWriter& styxe::operator<< (RequestWriter& writer, _9P2000L::Request::FSync const& message){
-	return encode(writer, message,
-			message.fid);
+RequestWriter& styxe::operator<< (RequestWriter& writer, _9P2000L::Request::FSync const& message) {
+	return encode(writer, message, message.fid, message.datasync);
 }
 
 RequestWriter& styxe::operator<< (RequestWriter& writer, _9P2000L::Request::Lock const& message){
@@ -297,7 +296,26 @@ ResponseWriter& styxe::operator<< (ResponseWriter& writer, _9P2000L::Response::X
 	return encode(writer, message);
 }
 
+namespace {
+
+bool validDirectoryEntries(MemoryView bytes) {
+	ByteReader entries{bytes};
+	Decoder decoder{entries};
+	while (entries.hasRemaining()) {
+		_9P2000L::DirEntry entry{};
+		if (!(decoder >> entry))
+			return false;
+	}
+	return true;
+}
+
+}  // namespace
+
 ResponseWriter& styxe::operator<< (ResponseWriter& writer, _9P2000L::Response::ReadDir const& message) {
+	if (!validDirectoryEntries(message.data)) {
+		writer.rejectMessage(CannedError::InvalidDirectoryEntry);
+		return writer;
+	}
 	return encode(writer, message, message.data);
 }
 
@@ -400,7 +418,7 @@ styxe::operator>> (ByteReader& data, _9P2000L::Request::ReadDir& dest) {
 
 styxe::Result<ByteReader&>
 styxe::operator>> (ByteReader& data, _9P2000L::Request::FSync& dest) {
-	return decode(data, dest.fid);
+	return decode(data, dest.fid, dest.datasync);
 }
 
 styxe::Result<ByteReader&>
@@ -521,7 +539,11 @@ styxe::operator>> (ByteReader& data, _9P2000L::Response::XAttrCreate&) {
 
 styxe::Result<ByteReader&>
 styxe::operator>> (ByteReader& data, _9P2000L::Response::ReadDir& dest) {
-	return decode(data, dest.data);
+	auto result = decode(data, dest.data);
+	if (result && !validDirectoryEntries(dest.data))
+		return getCannedError(CannedError::InvalidDirectoryEntry);
+
+	return result;
 }
 
 styxe::Result<ByteReader&>

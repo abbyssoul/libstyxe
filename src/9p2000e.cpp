@@ -72,6 +72,10 @@ styxe::operator>> (ByteReader& data, _9P2000E::Response::ShortWrite& dest) {
 
 ResponseWriter&
 styxe::operator<< (ResponseWriter& writer, _9P2000E::Response::Session const& message) {
+	if (writer.header().tag != kNoTag) {
+		writer.rejectMessage(CannedError::InvalidTag);
+		return writer;
+	}
 	return encode(writer, message);
 }
 
@@ -89,6 +93,11 @@ styxe::operator<< (ResponseWriter& writer, _9P2000E::Response::ShortWrite const&
 
 RequestWriter&
 styxe::operator<< (RequestWriter& writer, _9P2000E::Request::Session const& message) {
+	if (writer.header().tag != kNoTag) {
+		writer.rejectMessage(CannedError::InvalidTag);
+		return writer;
+	}
+
 	return encode(writer,
 				  message,
 				  message.key[0],

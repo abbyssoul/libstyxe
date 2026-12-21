@@ -1,5 +1,3 @@
-cmake_minimum_required(VERSION 3.12)
-
 set(SOURCE_FILES
     encoder.cpp
     decoder.cpp
@@ -15,7 +13,11 @@ set(SOURCE_FILES
     )
 
 add_library(${PROJECT_NAME} ${SOURCE_FILES})
-target_link_libraries(${PROJECT_NAME} PUBLIC ${CONAN_LIBS})
+target_compile_features(styxe PUBLIC cxx_std_17)
+target_include_directories(styxe PUBLIC
+    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_link_libraries(styxe PUBLIC libsolace::libsolace)
 
 install(TARGETS ${PROJECT_NAME}
         PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}

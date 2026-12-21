@@ -19,6 +19,7 @@
 
 #include <solace/atom.hpp>
 #include <solace/error.hpp>
+#include <solace/result.hpp>
 
 
 namespace styxe {
@@ -45,6 +46,13 @@ enum class CannedError : int {
 	IllFormedHeader_TooBig,
 	NotEnoughData,
 	MoreThenExpectedData,
+	TooManyWalkElements,
+	InvalidString,
+	InvalidStatSize,
+	InvalidTag,
+	InvalidMessageSize,
+	OutputTooSmall,
+	InvalidDirectoryEntry,
 };
 
 /**

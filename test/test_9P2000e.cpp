@@ -39,7 +39,7 @@ struct P92000e_Responses : public TestHarnes {
 	getResponseOrFail() {
 		ByteReader reader{_writer.viewWritten()};
 
-		auto maybeParser = createResponseParser(kTestedVestion, kMaxMessageSize);
+		auto maybeParser = createResponseParser(kTestedVestion, kMaxMessageSize - headerSize());
 		if (!maybeParser) {
 			logFailure(maybeParser.getError());
 			return maybeParser.moveError();
@@ -87,7 +87,7 @@ struct P92000e_Requests : public TestHarnes {
 	getRequestOrFail() {
 		ByteReader reader{_writer.viewWritten()};
 
-		auto maybeParser = createRequestParser(kTestedVestion, kMaxMessageSize);
+		auto maybeParser = createRequestParser(kTestedVestion, kMaxMessageSize - headerSize());
 		if (!maybeParser) {
 			logFailure(maybeParser.getError());
 			return maybeParser.moveError();
@@ -143,22 +143,17 @@ TEST_F(P92000e_Requests, createSessionRequest) {
 
 TEST_F(P92000e_Requests, parseSessionRequest_NotEnoughData) {
 	byte const sessionKey[5] = {8, 7, 6, 5, 4};
-    auto keyData = wrapMemory(sessionKey);
-
-    // Set declared message size to be more then negotiated message size
-	_requestWriter.encoder() << makeHeaderWithPayload(messageCodeOf<_9P2000E::Response::Session>(), 1, keyData.size());
-    _writer.write(keyData);
+	auto const keyData = wrapMemory(sessionKey);
+	_requestWriter.encoder() << makeHeaderWithPayload(150, kNoTag, keyData.size());
+	ASSERT_TRUE(_writer.write(keyData));
 
 	ByteReader reader{_writer.viewWritten()};
-	auto headerResult = parseMessageHeader(reader);
-    ASSERT_TRUE(headerResult.isOk());
+	auto const header = parseMessageHeader(reader);
+	ASSERT_TRUE(header);
 
-    auto header = headerResult.unwrap();
-	ASSERT_EQ(messageCodeOf<_9P2000E::Response::Session>(), header.type);
-
-    // Make sure we can parse the message back.
-	auto message = parseVersionRequest(header, reader, kMaxMessageSize);
-    ASSERT_TRUE(message.isError());
+	auto const parser = createRequestParser(_9P2000E::kProtocolVersion, kMaxMessageSize - headerSize());
+	ASSERT_TRUE(parser);
+	EXPECT_FALSE(parser.unwrap().parseRequest(header.unwrap(), reader));
 }
 
 
@@ -170,8 +165,7 @@ TEST_F(P92000e_Responses, createSessionResponse) {
 
 
 TEST_F(P92000e_Responses, parseSessionResponse) {
-    // Set declared message size to be more then negotiated message size
-	_responseWriter.encoder() << makeHeaderWithPayload(messageCodeOf<_9P2000E::Response::Session>(), 1, 0);
+	_responseWriter.encoder() << makeHeaderWithPayload(151, kNoTag, 0);
 
 	getResponseOrFail<_9P2000E::Response::Session>();
 }
@@ -186,7 +180,7 @@ TEST_F(P92000e_Requests, createShortReadRequest) {
 			<< StringView{"wierd"}
 			<< StringView{"place"};
 
-	_requestWriter << _9P2000E::Request::ShortRead{32, WalkPath{3, wrapMemory(buffer)}};
+	_requestWriter << _9P2000E::Request::ShortRead{{32}, WalkPath{3, wrapMemory(buffer)}};
 
 	getRequestOrFail<_9P2000E::Request::ShortRead>()
 		.then([](_9P2000E::Request::ShortRead&& request) {
@@ -254,7 +248,7 @@ TEST_F(P92000e_Requests, createShortWriteRequest) {
 			<< StringView{"wierd"}
 			<< StringView{"place"};
 
-	_requestWriter << _9P2000E::Request::ShortWrite{32, WalkPath{3, wrapMemory(buffer)}, data};
+	_requestWriter << _9P2000E::Request::ShortWrite{{32}, WalkPath{3, wrapMemory(buffer)}, data};
 	getRequestOrFail<_9P2000E::Request::ShortWrite>()
 		.then([data](_9P2000E::Request::ShortWrite&& request) {
 			ASSERT_EQ(32U, request.fid);

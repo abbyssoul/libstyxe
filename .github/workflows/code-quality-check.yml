@@ -1,4 +1,4 @@
-name: "Code linter"
+name: Code linter
 
 on:
   push:
@@ -7,21 +7,18 @@ on:
     branches: [master]
 
 jobs:
-  build:
+  check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@master
-      - uses: actions/setup-python@master
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          python-version: '3.7'
-      - run: |
-          python3 -m pip install cpplint -U
-
-      - name: configure
-        run: ./configure --enable-sanitizer
-
-      - name: Cpplint
-        run: make cpplint
-
-      - name: Cppcheck
-        run: make cppcheck
+          python-version: '3.12'
+      - name: Check C++ sources
+        run: |
+          python -m pip install cpplint 'conan>=2.10,<3' ninja
+          sudo apt-get update
+          sudo apt-get install -y cppcheck
+          conan profile detect
+          ./configure
+          make codecheck

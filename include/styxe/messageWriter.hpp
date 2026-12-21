@@ -89,17 +89,29 @@ struct MessageWriterBase {
 	* @param tag Message tag. @see MessageHeader::tag
 	* @return styxe::Encoder to write payload data to.
 	*/
-   Encoder& messageType(Solace::byte type, Tag tag) {
-	   _header.type = type;
+	Encoder& messageType(Solace::byte type, Tag tag) {
+		if (_pendingData) {
+			_encoder.fail(CannedError::InvalidMessageSize);
+			updateMessageSize();
+			return _encoder;
+		}
+		_pos = _encoder.buffer().position();
+		_header = {headerSize(), type, tag};
+		return _encoder << _header;
+	}
 
-	   return _encoder << MessageHeader{_header.messageSize, _header.type, tag};
-   }
+	/// Reject a new message before writing its header, preserving earlier frames.
+	void rejectMessage(CannedError error) noexcept {
+		_pos = _encoder.buffer().position();
+		_encoder.fail(error);
+	}
+
+	/// Return only this frame, borrowing the destination buffer, or the first encoding error.
+	[[nodiscard]] Result<Solace::MemoryView> finish();
 
 private:
-   /** Finalize the message build.
-   * @return ByteWriter stream
-   */
-   Solace::ByteWriter& build();
+	friend struct PathDataWriter;
+	bool _pendingData{false};
 
    /// Data encoder used to write data out
    Encoder							_encoder;
@@ -248,7 +260,9 @@ struct PathDataWriter final : public PartialPathWriter {
 	 */
 	explicit PathDataWriter(RequestWriter& writer) noexcept
 		: PartialPathWriter{writer}
-	{}
+	{
+		writer._pendingData = true;
+	}
 
 	/**
 	 * Write data field to the output writer.

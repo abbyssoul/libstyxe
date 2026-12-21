@@ -82,12 +82,14 @@ TEST(P9, testParsingIllformedMessageHeader) {
 	byte buffer[16];
 	auto byteStream = ByteWriter{wrapMemory(buffer)};
 	// Set declared message size less then header size.
-	byteStream.writeLE(byte{3});
+	byteStream.writeLE(uint32{3});
 	byteStream.writeLE(asByte(MessageType::TVersion));
 	byteStream.writeLE(Tag{1});
 
 	auto reader = ByteReader{byteStream.viewWritten()};
-	ASSERT_TRUE(parseMessageHeader(reader).isError());
+	auto const result = parseMessageHeader(reader);
+	ASSERT_TRUE(result.isError());
+	EXPECT_EQ(getCannedError(CannedError::IllFormedHeader_FrameTooShort), result.getError());
 }
 
 
@@ -103,7 +105,10 @@ TEST(P9, parsingIllFormedHeaderForMessagesLargerMTUShouldError) {
 	auto maybeHeader = parseMessageHeader(reader);
 	ASSERT_TRUE(maybeHeader.isOk());
 
-	EXPECT_FALSE(validateHeader(*maybeHeader, 16, 128));
+	auto const result = validateHeader(*maybeHeader, 100, 106);
+	ASSERT_TRUE(result.isError());
+	EXPECT_EQ(getCannedError(CannedError::IllFormedHeader_TooBig), result.getError());
+	EXPECT_TRUE(validateHeader(*maybeHeader, 100, 107));
 }
 
 
@@ -121,8 +126,10 @@ TEST(P9, parseIncorrectlySizedSmallerResponse) {
 	auto header = parseMessageHeader(reader);
 	ASSERT_TRUE(header.isOk());
 
-	auto message = parseVersionRequest(*header, reader, 12);
+	auto const parser = createResponseParser(kProtocolVersion, 5);
+	auto const message = parser.unwrap().parseResponse(*header, reader);
 	ASSERT_TRUE(message.isError());
+	EXPECT_EQ(getCannedError(CannedError::NotEnoughData), message.getError());
 }
 
 
@@ -139,8 +146,10 @@ TEST(P9, parseIncorrectlySizedLargerResponse) {
 	auto header = parseMessageHeader(reader);
 	ASSERT_TRUE(header.isOk());
 
-	auto message = parseVersionRequest(*header, reader, 12);
+	auto const parser = createResponseParser(kProtocolVersion, 5);
+	auto const message = parser.unwrap().parseResponse(*header, reader);
 	ASSERT_TRUE(message.isError());
+	EXPECT_EQ(getCannedError(CannedError::MoreThenExpectedData), message.getError());
 }
 
 

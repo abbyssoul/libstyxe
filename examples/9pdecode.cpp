@@ -378,7 +378,8 @@ struct VisitRequest {
 
 	void operator()(_9P2000L::Request::FSync const& req) {
 		std::cout << ':'
-				  << field("fid") << req.fid;
+				  << field("fid") << req.fid
+				  << field("datasync") << req.datasync;
 	}
 
 	void operator()(_9P2000L::Request::Lock const& req) {
@@ -504,7 +505,7 @@ struct VisitResponse {
 
 	void operator()(Response::Stat const& resp) {
 		std::cout << ':'
-				  << field("size") << resp.dummySize
+				  << field("size") << resp.statSize
 				  << field("data") << resp.data;
 	}
 
@@ -518,7 +519,7 @@ struct VisitResponse {
 
 	void operator()(_9P2000U::Response::Stat const& resp) {
 		std::cout << ':'
-				  << field("size") << resp.dummySize
+				  << field("size") << resp.statSize
 				  << field("data") << resp.data;
 	}
 
@@ -664,7 +665,7 @@ void readAndPrintMessage(std::istream& in, MemoryResource& buffer, RequestParser
 	parseMessageHeader(reader)
 			.then([&](MessageHeader&& header) -> styxe::Result<void> {
 				// Check we have enough room in the buffer for the payload
-				if (header.payloadSize() > buffer.size())
+				if (header.messageSize > buffer.size())
 					return makeError(GenericError::IO, "Data overflow");
 
 				in.read(&(buffer.view().dataAs<char>()), header.payloadSize());
@@ -757,13 +758,19 @@ int main(int argc, char* const* argv) {
 		}
 	}
 
-	auto maybeReqParser = createRequestParser(requiredVersion, maxMessageSize);
+	if (maxMessageSize < headerSize()) {
+		std::cerr << "Message size must include the seven-byte header\n";
+		return EXIT_FAILURE;
+	}
+
+	auto const maxPayloadSize = maxMessageSize - headerSize();
+	auto maybeReqParser = createRequestParser(requiredVersion, maxPayloadSize);
 	if (!maybeReqParser) {
 		std::cerr << "Failed to create parser: " << maybeReqParser.getError() << std::endl;
 		return EXIT_FAILURE;
 	}
 
-	auto maybeRespParser = createResponseParser(requiredVersion, maxMessageSize);
+	auto maybeRespParser = createResponseParser(requiredVersion, maxPayloadSize);
 	if (!maybeRespParser) {
 		std::cerr << "Failed to create parser: " << maybeRespParser.getError() << std::endl;
 		return EXIT_FAILURE;
@@ -782,7 +789,7 @@ int main(int argc, char* const* argv) {
 	auto& buffer = memoryResource.unwrap();
 	if (optind < argc) {
 		for (int i = optind; i < argc; ++i) {
-			std::ifstream input(argv[i]);
+			std::ifstream input(argv[i], std::ios::binary);
 			if (!input) {
 				std::cerr << "Failed to open file: " << std::quoted(argv[i]) << std::endl;
 				return EXIT_FAILURE;

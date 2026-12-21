@@ -11,12 +11,11 @@ extraction:
                 - "python3-cryptography"
                 - "python3-mccabe"
         after_prepare:
-            - "pip3 install --user conan"
+            - "pip3 install --user 'conan>=2.10,<3'"
             - "ls ~/.local/bin"
             - "export PATH=$PATH:~/.local/bin"
             - "conan --version"
-            - "conan profile new default --detect"
-            - "conan remote add -i 0 abbyssoul https://api.bintray.com/conan/abbyssoul/public-conan False"
+            - "conan profile detect"
 
         configure:
             command:

@@ -44,7 +44,7 @@ protected:
 	getRequestOrFail() {
 		ByteReader reader{_writer.viewWritten()};
 
-		auto maybeParser = createRequestParser(kProtocolVersion, kMaxMessageSize);
+		auto maybeParser = createRequestParser(kProtocolVersion, kMaxMessageSize - headerSize());
 		if (!maybeParser) {
 			logFailure(maybeParser.getError());
 			return maybeParser.moveError();
@@ -84,7 +84,7 @@ protected:
 	getResponseOrFail() {
 		ByteReader reader{_writer.viewWritten()};
 
-		auto maybeParser = createResponseParser(kProtocolVersion, kMaxMessageSize);
+		auto maybeParser = createResponseParser(kProtocolVersion, kMaxMessageSize - headerSize());
 		if (!maybeParser) {
 			logFailure(maybeParser.getError());
 			return maybeParser.moveError();
@@ -452,9 +452,6 @@ TEST_F(P9Messages, createReadResponse) {
 TEST_F(P9Messages, createPartialReadResponse) {
 	char const content1[] = {'h', 'e', 'l', 'l', 'o'};
 	char const content2[] = {'c', 'o', 'n', 't', 'e', 'n', 't'};
-	constexpr size_t const contentSize[] = {sizeof(content1), sizeof(content2)};
-	constexpr auto const kTotalContentSize = contentSize[0] + contentSize[1];
-
 
 	ResponseWriter writer{_writer, 1};
 	writer << Response::Partial::Read{}
@@ -462,14 +459,10 @@ TEST_F(P9Messages, createPartialReadResponse) {
 		   << wrapMemory(content2);
 
 	getResponseOrFail<Response::Read>()
-			.then([=](Response::Read&& response) {
-				ASSERT_EQ(kTotalContentSize, response.data.size());
-
-				char contentBuf[kTotalContentSize + 1];
-				strncpy(contentBuf, content1, contentSize[0]);
-				strncpy(contentBuf + contentSize[0], content2, kTotalContentSize - contentSize[0]);
-
-				ASSERT_EQ(wrapMemory(contentBuf, kTotalContentSize), response.data);
+			.then([](Response::Read&& response) {
+				auto const expected = StringLiteral{"hellocontent"}.view();
+				ASSERT_EQ(expected.size(), response.data.size());
+				ASSERT_EQ(expected, response.data);
 			});
 }
 
@@ -496,7 +489,7 @@ TEST_F(P9Messages, createWriteRequest) {
     auto data = wrapMemory(messageData);
 
 	RequestWriter writer{_writer, 1};
-	writer << Request::Write{15927, 98, data};
+	writer << Request::Write{{15927, 98}, data};
 
 	getRequestOrFail<Request::Write>()
             .then([data](Request::Write&& request) {
@@ -621,12 +614,12 @@ TEST_F(P9Messages, createStatResponse) {
     stat.qid.path = 68171;
     stat.qid.type = 7;
     stat.qid.version = 4;
-    stat.size = 124;
     stat.type = 3;
     stat.uid = "User McUserface -2";
+	stat.size = DirListingWriter::sizeStat(stat);
 
 	ResponseWriter writer{_writer, 1};
-	writer << Response::Stat{stat.size, stat};
+	writer << Response::Stat{0, stat};
 
 	getResponseOrFail<Response::Stat>()
             .then([stat](Response::Stat&& response) {
@@ -636,7 +629,6 @@ TEST_F(P9Messages, createStatResponse) {
 
 TEST_F(P9Messages, parseStatResponse) {
     Response::Stat statResponse;
-    statResponse.dummySize = 1;
 
     statResponse.data.atime = 21;
     statResponse.data.dev = 8828;
@@ -651,16 +643,17 @@ TEST_F(P9Messages, parseStatResponse) {
     statResponse.data.type = 1;
     statResponse.data.uid = "User McUserface";
     statResponse.data.size = DirListingWriter::sizeStat(statResponse.data);
+	statResponse.statSize = protocolSize(statResponse.data);
 
 	styxe::Encoder encoder{_writer};
 	encoder << makeHeaderWithPayload(asByte(MessageType::RStat), 1,
-									 sizeof(statResponse.dummySize) + styxe::protocolSize(statResponse.data))
-			<< statResponse.dummySize
+									 sizeof(statResponse.statSize) + styxe::protocolSize(statResponse.data))
+			<< statResponse.statSize
 			<< statResponse.data;
 
 	getResponseOrFail<Response::Stat>()
             .then([statResponse](Response::Stat&& response) {
-                ASSERT_EQ(statResponse.dummySize, response.dummySize);
+                ASSERT_EQ(statResponse.statSize, response.statSize);
                 ASSERT_EQ(statResponse.data, response.data);
             });
 }
@@ -678,9 +671,9 @@ TEST_F(P9Messages, createWStatRequest) {
     stat.qid.path = 61;
     stat.qid.type = 15;
     stat.qid.version = 404;
-    stat.size = 124;
     stat.type = 1;
     stat.uid = "Userface McUse";
+	stat.size = DirListingWriter::sizeStat(stat);
 
 	RequestWriter writer{_writer};
 	writer << Request::WStat{8193, stat};
@@ -716,7 +709,7 @@ TEST_F(P9Messages, createWalkRequest) {
 			<< StringView{"knowhere"};
 
 	RequestWriter writer{_writer};
-	writer << Request::Walk{213, 124, WalkPath{2, wrapMemory(buffer)}};
+	writer << Request::Walk{{213, 124}, WalkPath{2, wrapMemory(buffer)}};
 
 	getRequestOrFail<Request::Walk>()
 			.then([](Request::Walk&& request) {
@@ -746,7 +739,7 @@ TEST_F(P9Messages, createPartialWalkRequest) {
 
 TEST_F(P9Messages, createWalkEmptyPathRequest) {
 	RequestWriter writer{_writer};
-	writer << Request::Walk{7374, 542, WalkPath(0, MemoryView{})};
+	writer << Request::Walk{{7374, 542}, WalkPath{0, MemoryView{}}};
 
 	getRequestOrFail<Request::Walk>()
             .then([](Request::Walk&& request) {
@@ -758,8 +751,10 @@ TEST_F(P9Messages, createWalkEmptyPathRequest) {
 
 
 TEST_F(P9Messages, createWalkResponse) {
-	Response::Walk message;
+	Response::Walk message{};
 	message.nqids = 3;
+	message.qids[0] = Qid{1, 2, 3};
+	message.qids[1] = Qid{4, 5, 6};
 	message.qids[2].path = 21;
 	message.qids[2].version = 117;
 	message.qids[2].type = 81;
@@ -770,7 +765,8 @@ TEST_F(P9Messages, createWalkResponse) {
 	getResponseOrFail<Response::Walk>()
 			.then([&](Response::Walk&& response) {
 				ASSERT_EQ(message.nqids, response.nqids);
-				ASSERT_EQ(message.qids[2], response.qids[2]);
+				for (auto i = 0; i < message.nqids; ++i)
+					ASSERT_EQ(message.qids[i], response.qids[i]);
             });
 }
 

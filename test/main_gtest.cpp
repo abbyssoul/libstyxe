@@ -19,7 +19,7 @@
  * @author: soultaker
  *
  *******************************************************************************/
-#include "gtest/gtest.h"
+#include <gtest/gtest.h>
 #include "ci/teamcity_gtest.h"
 
 

@@ -93,24 +93,14 @@ Qid randomQid(QidType type) {
 /// Message write helper
 struct MessageDump {
 
-	MessageDump& operator() (ResponseWriter& req) {
-		auto header = req.header();
-		auto buffer = req.encoder().buffer().viewWritten();
-
-		auto messageName = messageCodeToName(header.type);
-		dumpMessage(messageName, buffer);
-		req.encoder().buffer().clear();
-
-		return *this;
-	}
-
-	MessageDump& operator() (RequestWriter& req) {
-		auto header = req.header();
-		auto buffer = req.encoder().buffer().viewWritten();
-
-		auto messageName = messageCodeToName(header.type);
-		dumpMessage(messageName, buffer);
-		req.encoder().buffer().clear();
+	MessageDump& operator() (MessageWriterBase& writer) {
+		auto const frame = writer.finish();
+		if (!frame) {
+			std::cerr << "Failed to encode sample: " << frame.getError() << '\n';
+			std::exit(EXIT_FAILURE);
+		}
+		dumpMessage(messageCodeToName(writer.header().type), frame.unwrap());
+		writer.encoder().buffer().clear();
 
 		return *this;
 	}
@@ -124,14 +114,15 @@ struct MessageDump {
 		std::stringstream sb;
 		sb << messageType;
 
-		std::ofstream output{corpusDirectory + sb.str()};
+		std::ofstream output{corpusDirectory + sb.str(), std::ios::binary};
 		if (!output) {
 			std::cerr << "Failed to open output file: '"
 					  << corpusDirectory << sb.str() << "'\n";
-			return;
+			std::exit(EXIT_FAILURE);
 		}
 
-		output.write(&(buffer.dataAs<char>()), buffer.size());
+		if (!output.write(&(buffer.dataAs<char>()), buffer.size()))
+			std::exit(EXIT_FAILURE);
 	}
 
 	MessageDump(MessageNameMapper codeToName, std::string const& directory)
@@ -150,7 +141,7 @@ struct MessageDump {
 
 
 /// Dump request messages
-void dumpAllRequests(MemoryResource& memoryResource, std::string corpusDir, StringView version,
+void dumpAllRequests(MemoryResource& memoryResource, std::string const& corpusDir, StringView version,
 					 MessageNameMapper messageCodeToName, MemoryView payload) {
 	auto userName = StringView{getenv("USER")};
 	Solace::uint32 const n_uname = 3213;
@@ -170,28 +161,34 @@ void dumpAllRequests(MemoryResource& memoryResource, std::string corpusDir, Stri
 	dump(requestWriter << Request::Partial::Walk{rootFid, dataFid}
 					   << StringView{"mock-1.ram"});
 
-	dump(requestWriter << Request::Open{dataFid, OpenMode::READ});
+	if (version != _9P2000L::kProtocolVersion) {
+		dump(requestWriter << Request::Open{dataFid, OpenMode::READ});
+		dump(requestWriter << Request::Stat{dataFid});
+	}
 	dump(requestWriter << Request::Read{dataFid, 3, 512});
 	dump(requestWriter << Request::Write{dataFid, 12, payload});
 	dump(requestWriter << Request::Clunk{dataFid});
 	dump(requestWriter << Request::Remove{dataFid});
-	dump(requestWriter << Request::Stat{dataFid});
-
-	if (version == _9P2000U::kProtocolVersion) {
+	if (version == _9P2000U::kProtocolVersion || version == _9P2000L::kProtocolVersion) {
 		dump(requestWriter << _9P2000U::Request::Auth{afid, userName, "attachPoint", n_uname});
 		dump(requestWriter << _9P2000U::Request::Attach{rootFid, afid, userName, "someFile", n_uname});
-		dump(requestWriter << _9P2000U::Request::Create{dataFid, "newFile", 0666, OpenMode::WRITE, "xtras"});
-		dump(requestWriter << _9P2000U::Request::WStat{dataFid, genStatsExt(userName, userName)});
 	} else {
 		dump(requestWriter << Request::Auth{afid, userName, ""});
 		dump(requestWriter << Request::Attach{rootFid, afid, userName, ""});
+	}
+
+	if (version == _9P2000U::kProtocolVersion) {
+		dump(requestWriter << _9P2000U::Request::Create{dataFid, "newFile", 0666, OpenMode::WRITE, "xtras"});
+		dump(requestWriter << _9P2000U::Request::WStat{dataFid, genStatsExt(userName, userName)});
+	} else if (version != _9P2000L::kProtocolVersion) {
 		dump(requestWriter << Request::Create{dataFid, "newFile", 0666, OpenMode::WRITE});
 		dump(requestWriter << Request::WStat{dataFid, dummyStat});
 	}
 
 	// Generate extra messages based on extention selected
 	if (version == _9P2000E::kProtocolVersion) {
-		dump(requestWriter << _9P2000E::Request::Session{{0x0F, 0xAF, 0x32, 0xFF, 0xDE, 0xAD, 0xBE, 0xEF}});
+		RequestWriter session{buffer, kNoTag};
+		dump(session << _9P2000E::Request::Session{{0x0F, 0xAF, 0x32, 0xFF, 0xDE, 0xAD, 0xBE, 0xEF}});
 
 		dump(requestWriter << _9P2000E::Request::Partial::ShortRead{dataFid}
 			 << StringView{"some"}
@@ -232,7 +229,7 @@ void dumpAllRequests(MemoryResource& memoryResource, std::string corpusDir, Stri
 
 
 /// Dump response messages
-void dumpAllResponses(MemoryResource& memoryResource, std::string corpusDir, StringView version,
+void dumpAllResponses(MemoryResource& memoryResource, std::string const& corpusDir, StringView version,
 					  MessageNameMapper messageCodeToName, MemoryView payload) {
 	auto userName = StringView{getenv("USER")};
 	auto dummyStat = genStats(userName, userName);
@@ -250,13 +247,15 @@ void dumpAllResponses(MemoryResource& memoryResource, std::string corpusDir, Str
 											  randomQid(QidType::FILE),
 											  randomQid(QidType::FILE)}});
 
-	dump(responseWriter << Response::Open{randomQid(QidType::FILE), 4096});
-	dump(responseWriter << Response::Create{randomQid(QidType::FILE), 4096});
+	if (version != _9P2000L::kProtocolVersion) {
+		dump(responseWriter << Response::Open{randomQid(QidType::FILE), 4096});
+		dump(responseWriter << Response::Create{randomQid(QidType::FILE), 4096});
+		dump(responseWriter << Response::WStat{});
+	}
 	dump(responseWriter << Response::Read{payload});
 	dump(responseWriter << Response::Write{616});
 	dump(responseWriter << Response::Clunk{});
 	dump(responseWriter << Response::Remove{});
-	dump(responseWriter << Response::WStat{});
 
 	if (version == _9P2000U::kProtocolVersion) {
 		dump(responseWriter << _9P2000U::Response::Error{"This is a test error. Please move on.", 32});
@@ -264,14 +263,15 @@ void dumpAllResponses(MemoryResource& memoryResource, std::string corpusDir, Str
 		auto extStat = genStatsExt(userName, userName);
 		dump(responseWriter << _9P2000U::Response::Stat{narrow_cast<var_datum_size_type>(protocolSize(extStat)),
 														extStat});
-	} else {
+	} else if (version != _9P2000L::kProtocolVersion) {
 		dump(responseWriter << Response::Error{"This is a test error. Please move on."});
 		dump(responseWriter << Response::Stat{narrow_cast<var_datum_size_type>(protocolSize(dummyStat)), dummyStat});
 	}
 
 	// Generate extra messages based on extention selected
 	if (version == _9P2000E::kProtocolVersion) {
-		dump(responseWriter << _9P2000E::Response::Session{});
+		ResponseWriter session{buffer, kNoTag};
+		dump(session << _9P2000E::Response::Session{});
 		dump(responseWriter << _9P2000E::Response::ShortRead{payload});
 		dump(responseWriter << _9P2000E::Response::ShortWrite{32});
 	} else if (version == _9P2000L::kProtocolVersion) {
@@ -309,7 +309,10 @@ void dumpAllResponses(MemoryResource& memoryResource, std::string corpusDir, Str
 			encoder << e;
 		}
 
-		dump(responseWriter << _9P2000L::Response::ReadDir{data});
+		if (!encoder.status())
+			std::exit(EXIT_FAILURE);
+
+		dump(responseWriter << _9P2000L::Response::ReadDir{dirStream.viewWritten()});
 	}
 
 }
