@@ -51,7 +51,7 @@ struct P92000e_Responses : public TestHarnes {
 				.then([](MessageHeader&& header) {
                     return (header.type != expectType)
 					? styxe::Result<MessageHeader>{types::errTag, getCannedError(CannedError::UnsupportedMessageType)}
-					: styxe::Result<MessageHeader>{types::okTag, std::move(header)};
+					: styxe::Result<MessageHeader>{types::okTag, mv(header)};
                 })
 				.then([&parser, &reader](MessageHeader&& header) {
 					return parser.parseResponse(header, reader);
@@ -64,7 +64,7 @@ struct P92000e_Responses : public TestHarnes {
 						return getCannedError(CannedError::UnsupportedMessageType);
                     }
 
-                    return Ok<ResponseType>(std::get<ResponseType>(std::move(msg)));
+                    return Ok<ResponseType>(std::get<ResponseType>(mv(msg)));
                 })
 				.mapError([this](Error&& e) {
 					logFailure(e);
@@ -99,7 +99,7 @@ struct P92000e_Requests : public TestHarnes {
 				.then([](MessageHeader&& header) {
 					return (header.type != expectType)
 					? styxe::Result<MessageHeader>{getCannedError(CannedError::UnsupportedMessageType)}
-					: styxe::Result<MessageHeader>{types::okTag, std::move(header)};
+					: styxe::Result<MessageHeader>{types::okTag, mv(header)};
 				})
 				.then([&parser, &reader](MessageHeader&& header) {
 					return parser.parseRequest(header, reader);
@@ -112,7 +112,7 @@ struct P92000e_Requests : public TestHarnes {
 						return getCannedError(CannedError::UnsupportedMessageType);
 					}
 
-					return Ok<RequestType>(std::get<RequestType>(std::move(msg)));
+					return Ok<RequestType>(std::get<RequestType>(mv(msg)));
 				})
 				.mapError([this](Error&& e) -> Error {
 					logFailure(e);

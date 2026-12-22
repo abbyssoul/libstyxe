@@ -30,34 +30,34 @@ using namespace styxe;
 
 
 size_type
-styxe::protocolSize(uint8 const& value) noexcept {
+styxe::protocolSize(uint8 value) noexcept {
     return sizeof(value);
 }
 
 size_type
-styxe::protocolSize(uint16 const& value) noexcept {
+styxe::protocolSize(uint16 value) noexcept {
     return sizeof(value);
 }
 
 size_type
-styxe::protocolSize(uint32 const& value) noexcept {
+styxe::protocolSize(uint32 value) noexcept {
     return sizeof(value);
 }
 
 size_type
-styxe::protocolSize(uint64 const& value) noexcept {
+styxe::protocolSize(uint64 value) noexcept {
     return sizeof(value);
 }
 
 size_type
-styxe::protocolSize(StringView const& value) noexcept {
+styxe::protocolSize(StringView value) noexcept {
 	return sizeof(var_datum_size_type) +         // Space for string var size
 			value.size();             // Space for the actual string bytes
 }
 
 
 size_type
-styxe::protocolSize(MemoryView const& value) noexcept {
+styxe::protocolSize(MemoryView value) noexcept {
 	constexpr auto const maxSize = static_cast<MemoryView::size_type>(std::numeric_limits<size_type>::max());
 	auto const valueSize = value.size();
 	assertIndexInRange(valueSize, maxSize, "protocolSize(:MemoryView)");

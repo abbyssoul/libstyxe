@@ -37,10 +37,10 @@ def package(version, work, output):
     if platform.system() == "Linux":
         shutil.make_archive(str(output / f"{source.name}-source"), "gztar", work, source.name)
 
-    subprocess.run(["conan", "export", "conan/libsolace"], cwd=source, check=True)
+    subprocess.run(["bash", "ci/export-deps.sh"], cwd=source, check=True)
     graph = subprocess.check_output([
         "conan", "create", ".", f"--version={version}", "-s", "compiler.cppstd=17",
-        "--build=libstyxe/*", "--build=missing", "--format=json",
+        "--build=libstyxe/*", "--build=missing", "-c", "libsolace/*:tools.build:skip_test=True", "--format=json",
     ], cwd=source)
     nodes = json.loads(graph)["graph"]["nodes"].values()
     packages = {node["name"]: Path(node["package_folder"]) for node in nodes

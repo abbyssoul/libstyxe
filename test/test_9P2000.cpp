@@ -56,7 +56,7 @@ protected:
 				.then([](MessageHeader header) {
 					return (header.type != expectType)
 							? styxe::Result<MessageHeader>{getCannedError(CannedError::UnsupportedMessageType)}
-							: styxe::Result<MessageHeader>{types::okTag, std::move(header)};
+							: styxe::Result<MessageHeader>{types::okTag, mv(header)};
                 })
 				.then([&reader, &proc](MessageHeader&& header) {
 					return proc.parseRequest(header, reader);
@@ -69,7 +69,7 @@ protected:
 						return getCannedError(CannedError::UnsupportedMessageType);
                     }
 
-                    return Ok<RequestType>(std::get<RequestType>(std::move(msg)));
+                    return Ok<RequestType>(std::get<RequestType>(mv(msg)));
                 })
 				.mapError([this](Error&& e) -> Error {
 					logFailure(e);
@@ -96,7 +96,7 @@ protected:
 		return parseMessageHeader(reader)
 				.then([](MessageHeader header) {
 					return (header.type == expectType)
-							? styxe::Result<MessageHeader>{types::okTag, std::move(header)}
+							? styxe::Result<MessageHeader>{types::okTag, mv(header)}
 							: styxe::Result<MessageHeader>{types::errTag, getCannedError(CannedError::UnsupportedMessageType)};
                 })
 				.then([&reader, &proc](MessageHeader&& header) {
@@ -110,7 +110,7 @@ protected:
 						return getCannedError(CannedError::UnsupportedMessageType);
                     }
 
-                    return Ok<ResponseType>(std::get<ResponseType>(std::move(msg)));
+                    return Ok<ResponseType>(std::get<ResponseType>(mv(msg)));
                 })
 				.mapError([this](Error&& e) {
 					logFailure(e);

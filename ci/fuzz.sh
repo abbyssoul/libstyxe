@@ -8,11 +8,11 @@ seconds=${1:-600}
 
 out=build/fuzz
 build="$out/build/Release"
-conan export conan/libsolace
+bash ci/export-deps.sh
 conan install . -of "$out" --build=missing -s compiler.cppstd=17 -s build_type=Release \
     -c tools.build:skip_test=True
 cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_TOOLCHAIN_FILE=generators/conan_toolchain.cmake -DSTYXE_FUZZING=ON
+    -DCMAKE_TOOLCHAIN_FILE=generators/conan_toolchain.cmake -DSTYXE_FUZZING=ON -DSTYXE_BUILD_TESTS=OFF
 cmake --build "$build" --target 9p-corpus 9p-fuzz-parser
 
 mkdir -p "$out/corpus" "$out/failures"

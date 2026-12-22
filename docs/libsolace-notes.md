@@ -1,6 +1,6 @@
 # libsolace refresh notes from libstyxe
 
-These are suggestions for the next libsolace release. The fixes in libstyxe work with the pinned 0.4.1 library.
+These are suggestions for the next libsolace release.
 
 ## 1. Validate length-prefixed views before iteration
 
@@ -41,11 +41,6 @@ truncated multibyte characters, and embedded NUL. Binary file data must stay opa
 
 ## 4. Refresh the public ConanCenter recipe
 
-The public libsolace/0.4.1 source build failed under GCC 14 in C++17 mode because public headers
-use `std::initializer_list` without including `<initializer_list>`. The [local recipe](../conan/libsolace/conanfile.py)
-also supplies `<type_traits>` and replaces `std::result_of` for C++20 consumers. Move these fixes
-upstream, test standalone public headers, and publish a new version through ConanCenter.
-
-The libstyxe submission job currently tests with the GCC 11 binaries available on ConanCenter.
-After the libsolace update, test against a current compiler in a clean cache, update both libstyxe
-recipes and retire the temporary local patches.
+Done in the libsolace refresh: libstyxe now builds against the libsolace master branch (see
+[ci/export-deps.sh](../ci/export-deps.sh)), and the temporary patched recipe is gone. The libstyxe
+ConanCenter submission still needs a libsolace release on ConanCenter.

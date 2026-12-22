@@ -131,11 +131,18 @@ make test
 make examples
 ```
 
-The Make wrapper exports the [libsolace recipe](conan/libsolace/conanfile.py), installs dependencies
-with Conan and configures CMake in `build/Release`. The first build needs Git access to libsolace
-and a Conan remote providing GoogleTest 1.15.0. To use a local Git mirror, set
-`LIBSOLACE_REPOSITORY` to its absolute path. The recipe checks out the pinned 0.4.1 commit in the
-Conan cache. With the sources cached, use `make CONAN_FLAGS=--no-remote test` for an offline build.
+libstyxe builds on the refreshed [libsolace](https://github.com/abbyssoul/libsolace), which is not on
+ConanCenter yet. Export its recipe into the Conan cache once, before the first build:
+
+```sh
+bash ci/export-deps.sh               # clones libsolace into build/deps
+DEPS_SOURCE=.. bash ci/export-deps.sh  # or uses a sibling ../libsolace checkout
+```
+
+The Make wrapper then installs dependencies with Conan, building libsolace from source, and configures
+CMake in `build/Release`. Pass extra Conan arguments with `CONAN_FLAGS`, for example
+`make CONAN_FLAGS='-c "libsolace/*:tools.build:skip_test=True"' test`, and select another C++ standard
+with `make CPPSTD=23 test`.
 
 For a separate build in `build/Debug`, run `./configure --enable-debug --enable-sanitizer` followed
 by `make test`. Use `./configure --conan-profile=<name>` to select another host profile.
@@ -154,7 +161,7 @@ To build the library, run the unit suite and verify the installed package with a
 [consumer project](test_package/), run these commands from the repository root.
 
 ```sh
-conan export conan/libsolace
+bash ci/export-deps.sh
 conan create . -s compiler.cppstd=17 --build=missing
 ```
 

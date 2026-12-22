@@ -47,7 +47,8 @@ class LibstyxeConan(ConanFile):
     def generate(self):
         CMakeDeps(self).generate()
         tc = CMakeToolchain(self)
-        tc.variables["BUILD_TESTING"] = False
+        tc.cache_variables["STYXE_BUILD_TESTS"] = False
+        tc.cache_variables["STYXE_BUILD_EXAMPLES"] = False
         tc.variables["STYXE_VERSION"] = str(self.version)
         tc.generate()
 

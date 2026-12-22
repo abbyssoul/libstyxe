@@ -13,6 +13,8 @@ DOC_TARGET_HTML = $(DOC_DIR)/html
 COVERAGE_REPORT = coverage.info
 CPPCHECK ?= cppcheck
 CONAN_FLAGS ?=
+CPPSTD ?= 17
+OPTION_PREFIX = $(shell echo $(PROJECT) | tr a-z A-Z)
 
 ifdef CONAN_PROFILE
     CONAN_INSTALL_PROFILE = --profile:host "$(CONAN_PROFILE)"
@@ -21,17 +23,16 @@ endif
 .PHONY: all lib tests test examples install doc
 all: lib
 
-# Export the pinned dependency recipe before resolving the project graph.
-$(CMAKE_CACHE): Makefile conanfile.py include/styxe/version.hpp conan/libsolace/conanfile.py conan/libsolace/CMakeLists.txt
-	conan export conan/libsolace
-	conan install . --build=missing -s build_type=$(BUILD_TYPE) -s compiler.cppstd=17 \
+# Unreleased dependencies must be in the Conan cache first: see ci/export-deps.sh.
+$(CMAKE_CACHE): Makefile conanfile.py
+	conan install . --build=missing -s build_type=$(BUILD_TYPE) -s compiler.cppstd=$(CPPSTD) \
 		$(CONAN_INSTALL_PROFILE) $(CONAN_FLAGS)
 	cmake -S . -B $(BUILD_DIR) -G "$(GENERATOR)" \
 		-DCMAKE_TOOLCHAIN_FILE=generators/conan_toolchain.cmake \
 		-DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
 		-DCMAKE_BUILD_TYPE=$(BUILD_TYPE) -DCMAKE_INSTALL_PREFIX="$(PREFIX)" \
 		-DPROFILE=$(if $(profile),ON,OFF) -DCOVERAGE=$(if $(coverage),ON,OFF) \
-		-DSANITIZE=$(if $(sanitize),ON,OFF)
+		-DSANITIZE=$(if $(sanitize),ON,OFF) -D$(OPTION_PREFIX)_BUILD_EXAMPLES=ON
 
 lib: $(CMAKE_CACHE)
 	cmake --build $(BUILD_DIR) --target $(PROJECT) --parallel

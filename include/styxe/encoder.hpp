@@ -99,12 +99,12 @@ private:
 
 
 
-size_type protocolSize(Solace::uint8 const& value) noexcept;
-size_type protocolSize(Solace::uint16 const& value) noexcept;
-size_type protocolSize(Solace::uint32 const& value) noexcept;
-size_type protocolSize(Solace::uint64 const& value) noexcept;
-size_type protocolSize(Solace::StringView const& value) noexcept;
-size_type protocolSize(Solace::MemoryView const& value) noexcept;
+size_type protocolSize(Solace::uint8 value) noexcept;
+size_type protocolSize(Solace::uint16 value) noexcept;
+size_type protocolSize(Solace::uint32 value) noexcept;
+size_type protocolSize(Solace::uint64 value) noexcept;
+size_type protocolSize(Solace::StringView value) noexcept;
+size_type protocolSize(Solace::MemoryView value) noexcept;
 
 
 
