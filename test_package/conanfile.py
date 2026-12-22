@@ -22,4 +22,6 @@ class LibstyxeTestConan(ConanFile):
 
     def test(self):
         if can_run(self):
-            self.run(os.path.join(self.cpp.build.bindirs[0], "example"), env="conanrun")
+            example = os.path.join(self.cpp.build.bindirs[0], "example")
+            version = self.dependencies["libstyxe"].ref.version
+            self.run(f'"{example}" "{version}"', env="conanrun")

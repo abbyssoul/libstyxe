@@ -19,7 +19,7 @@
 
 // Convenience include header
 
-#include "version.hpp"
+#include <styxe/version.hpp>
 
 #include "9p2000.hpp"
 #include "9p2000e.hpp"

@@ -578,3 +578,156 @@ TEST(Writing, shortWriteRequiresDataEvenWhenEmpty) {
 	EXPECT_TRUE(complete.finish());
 	EXPECT_EQ(23U, output.position());
 }
+
+
+TEST(Directory, misalignedOffsetRejectsFrame) {
+	byte			 bytes[128]{};
+	ByteWriter		 out{wrapMemory(bytes)};
+	ResponseWriter	 writer{out};
+	DirListingWriter listing{writer, 100, 1};
+	EXPECT_FALSE(listing.encode(Stat{}));
+	EXPECT_TRUE(writer.finish().isError());
+	EXPECT_EQ(0U, out.position());
+}
+
+
+TEST(Parsing, builtInDispatchIsShared) {
+	EXPECT_LE(sizeof(RequestParser), 3 * sizeof(void*));
+	EXPECT_LE(sizeof(ResponseParser), 3 * sizeof(void*));
+	auto const aboveWireLimit = Solace::uint64{1} << 32;
+	EXPECT_TRUE(createRequestParser(kProtocolVersion, aboveWireLimit).isError());
+	EXPECT_TRUE(createResponseParser(kProtocolVersion, aboveWireLimit).isError());
+}
+
+
+TEST(Parsing, wireSizesIncludePrefixesWithoutNarrowing) {
+	constexpr auto Max = (std::numeric_limits<styxe::size_type>::max)();
+	for (styxe::size_type n = 0; n < headerSize(); ++n) {
+		auto const header = MessageHeader{n, 100, 7};
+		EXPECT_EQ(getCannedError(CannedError::IllFormedHeader_FrameTooShort), header.tryPayloadSize().getError());
+	}
+	auto const empty = makeHeaderWithPayload(100, 7, 0);
+	EXPECT_EQ(0U, empty.tryPayloadSize().unwrap());
+	auto const largest = tryMakeHeaderWithPayload(100, 7, Max - 7);
+	ASSERT_TRUE(largest);
+	EXPECT_EQ(Max, (*largest).messageSize);
+	EXPECT_EQ(Max - 7, (*largest).tryPayloadSize().unwrap());
+	EXPECT_FALSE(tryMakeHeaderWithPayload(100, 7, Max - 6));
+	EXPECT_EQ(Max, dataFieldSize(Max - 4).unwrap());
+	EXPECT_FALSE(dataFieldSize(Max - 3));
+	EXPECT_EQ(4U, protocolSize(MemoryView{}).unwrap());
+	auto const huge = (std::numeric_limits<Solace::uint64>::max)();
+	EXPECT_FALSE(tryMakeHeaderWithPayload(100, 7, huge));
+	EXPECT_FALSE(dataFieldSize(huge));
+}
+
+
+TEST(Parsing, customTablesOwnTheirSlotsAndCheckLimits) {
+	auto requests	= RequestParseTable{};
+	auto responses	= ResponseParseTable{};
+	requests[42]	= [](ByteReader&) -> Result<RequestMessage> { return RequestMessage{Request::Flush{19}}; };
+	responses[43]	= [](ByteReader&) -> Result<ResponseMessage> { return ResponseMessage{Response::Flush{}}; };
+	auto const req	= createCustomRequestParser(0, messageTypeToString, requests);
+	auto const resp = createCustomResponseParser(0, messageTypeToString, responses);
+	ASSERT_TRUE(req);
+	ASSERT_TRUE(resp);
+	requests[42]	= nullptr;
+	responses[43]	= nullptr;
+	auto const copy = *req;
+	ByteReader input{MemoryView{}};
+	auto const flush = copy.parseRequest({7, 42, 9}, input);
+	ASSERT_TRUE(flush);
+	EXPECT_EQ(19U, std::get<Request::Flush>(*flush).oldtag);
+	EXPECT_TRUE((*resp).parseResponse({7, 43, 9}, input));
+	EXPECT_FALSE(copy.parseRequest({7, 41, 9}, input));
+	EXPECT_FALSE((*resp).parseResponse({7, 44, 9}, input));
+	EXPECT_FALSE(createCustomRequestParser(MaxPayloadSize + 1U, messageTypeToString, requests));
+	EXPECT_FALSE(createCustomResponseParser(MaxPayloadSize + 1U, messageTypeToString, responses));
+	EXPECT_FALSE(createCustomRequestParser(1, nullptr, requests));
+}
+
+
+TEST(Parsing, rejectedWalkDoesNotConsumeTheCountOrSegments) {
+	for (auto const& bytes : {Bytes{2, 0, 1, 0, 'a', 4, 0, 'b'}, Bytes{1, 0, 1, 0, 0xff}, Bytes{17, 0}}) {
+		ByteReader reader{view(bytes)};
+		Decoder	   decoder{reader};
+		WalkPath   path{};
+		EXPECT_FALSE(decoder >> path);
+		EXPECT_EQ(0U, reader.position());
+		EXPECT_TRUE(path.empty());
+	}
+}
+
+
+TEST(Directory, explicitStatusDistinguishesCapacityAndOffsets) {
+	using Status = DirListingWriter::Status;
+	byte bytes[128]{};
+	for (auto const limit : {97U, 98U}) {
+		ByteWriter		 output{wrapMemory(bytes)};
+		ResponseWriter	 writer{output};
+		DirListingWriter listing{writer, limit, 49};
+		EXPECT_EQ(Status::Skipped, listing.encodeEntry(Stat{}));
+		EXPECT_EQ(Status::Written, listing.encodeEntry(Stat{}));
+		EXPECT_EQ(limit == 97 ? Status::Full : Status::Written, listing.encodeEntry(Stat{}));
+		EXPECT_EQ(limit == 97 ? 49U : 98U, listing.bytesEncoded());
+		EXPECT_EQ(49U + listing.bytesEncoded(), listing.bytesTraversed());
+		EXPECT_TRUE(writer.finish());
+	}
+	ByteWriter		 out{wrapMemory(bytes)};
+	ResponseWriter	 writer{out};
+	DirListingWriter listing{writer, 100, 50};
+	EXPECT_EQ(Status::Skipped, listing.encodeEntry(Stat{}));
+	EXPECT_EQ(Status::Invalid, listing.encodeEntry(Stat{}));
+	EXPECT_EQ(getCannedError(CannedError::InvalidDirectoryEntry), writer.finish().getError());
+	EXPECT_EQ(0U, out.position());
+}
+
+
+TEST(Directory, encodingFailureRollsBackEvenAfterACompleteEntry) {
+	byte			 bytes[128]{};
+	ByteWriter		 out{wrapMemory(bytes)};
+	ResponseWriter	 writer{out};
+	DirListingWriter listing{writer, 120};
+	EXPECT_EQ(DirListingWriter::Status::Written, listing.encodeEntry(Stat{}));
+	auto invalid = Stat{};
+	invalid.name = StringView{"\xff", 1};
+	EXPECT_EQ(DirListingWriter::Status::Invalid, listing.encodeEntry(invalid));
+	EXPECT_EQ(getCannedError(CannedError::InvalidString), writer.finish().getError());
+	EXPECT_EQ(0U, out.position());
+
+	static char name[StringView::MaxSize];
+	invalid.name = StringView{name, sizeof(name)};
+	EXPECT_FALSE(DirListingWriter::trySizeStat(invalid));
+}
+
+
+TEST(Parsing, invalidStatLeavesReaderAtRecordBoundary) {
+	for (auto const length : {0, 1, 2}) {
+		byte	   bytes[] = {0xff, static_cast<byte>(length), 0, 0xff};
+		ByteReader input{wrapMemory(bytes)};
+		input.advance(1);
+		Decoder decoder{input};
+		Stat	stat{};
+		EXPECT_FALSE(decoder >> stat);
+		EXPECT_EQ(1U, input.position());
+	}
+}
+
+
+TEST(Writing, rejectInvalidWireSizesBeforeWriting) {
+	byte	   bytes[32]{};
+	ByteWriter output{wrapMemory(bytes)};
+	Encoder	   encoder{output};
+	encoder << MessageHeader{6, 100, 0};
+	EXPECT_EQ(getCannedError(CannedError::IllFormedHeader_FrameTooShort), encoder.status().getError());
+	EXPECT_EQ(0U, output.position());
+
+	constexpr Solace::uint64 Limit = Solace::uint64{1} << 32;
+	for (auto const count : {Limit - 11, Limit, Limit + 1}) {
+		ResponseWriter writer{output};
+		auto		   partial = writer << Response::Partial::Read{};
+		partial.update(count);
+		EXPECT_EQ(getCannedError(CannedError::InvalidMessageSize), writer.finish().getError());
+		EXPECT_EQ(0U, output.position());
+	}
+}

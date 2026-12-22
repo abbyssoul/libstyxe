@@ -284,42 +284,72 @@ void DirListingWriter::updateDataSize() {
 }
 
 
-template<typename StatType>
-bool DirListingWriter::encodeEntry(StatType const& stat) {
+template <typename StatType>
+DirListingWriter::Status
+DirListingWriter::writeEntry(StatType const& stat) {
 	auto& encoder = _writer.encoder();
-	if (!encoder.ok())
-		return false;
-
-	auto const length = protocolSize(stat);
-	if (_bytesTraversed < _offset) {
-		if (length > _offset - _bytesTraversed)
-			return false;  // Offset falls inside this entry.
-
-		_bytesTraversed += length;
-		return true;
+	if (!encoder.ok()) {
+		return Status::Invalid;
 	}
 
-	if (length > _maxBytes - _bytesEncoded || length > encoder.buffer().remaining())
-		return false;
+	auto const size = trySizeStat(stat);
+	if (!size) {
+		encoder.fail(CannedError::InvalidStatSize);
+		_writer.updateMessageSize();
+		return Status::Invalid;
+	}
+	auto const length = static_cast<size_type>(*size + sizeof(stat.size));
+	if (_bytesTraversed < _offset) {
+		if (length > _offset - _bytesTraversed) {
+			encoder.fail(CannedError::InvalidDirectoryEntry);
+			_writer.updateMessageSize();
+			return Status::Invalid;
+		}
+		_bytesTraversed += length;
+		return Status::Skipped;
+	}
+
+	if (length > _maxBytes - _bytesEncoded || length > encoder.buffer().remaining()) {
+		return Status::Full;
+	}
 
 	encoder << stat;
 	if (!encoder.ok()) {
 		_writer.updateMessageSize();
-		return false;
+		return Status::Invalid;
 	}
-
-	_bytesTraversed += length;
 	_bytesEncoded += length;
 	updateDataSize();
-	return encoder.ok();
+	if (!encoder.ok()) {
+		_bytesEncoded -= length;
+		return Status::Invalid;
+	}
+	_bytesTraversed += length;
+	return Status::Written;
 }
 
 
-bool DirListingWriter::encode(Stat const& stat) {
-	return encodeEntry(stat);
+DirListingWriter::Status
+DirListingWriter::encodeEntry(Stat const& stat) {
+	return writeEntry(stat);
 }
 
 
-bool DirListingWriter::encode(_9P2000U::StatEx const& stat) {
-	return encodeEntry(stat);
+DirListingWriter::Status
+DirListingWriter::encodeEntry(_9P2000U::StatEx const& stat) {
+	return writeEntry(stat);
+}
+
+
+bool
+DirListingWriter::encode(Stat const& stat) {
+	auto const status = encodeEntry(stat);
+	return status == Status::Skipped || status == Status::Written;
+}
+
+
+bool
+DirListingWriter::encode(_9P2000U::StatEx const& stat) {
+	auto const status = encodeEntry(stat);
+	return status == Status::Skipped || status == Status::Written;
 }

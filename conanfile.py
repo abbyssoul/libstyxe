@@ -11,7 +11,7 @@ from conan.errors import ConanInvalidConfiguration
 from conan.tools.build import can_run, check_min_cppstd
 from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
 from conan.tools.files import copy, load
-from conan.tools.scm import Version
+from conan.tools.scm import Git, Version
 
 required_conan_version = ">=2.0"
 
@@ -58,11 +58,15 @@ class LibstyxeConan(ConanFile):
         return not self.conf.get("tools.build:skip_test", default=False, check_type=bool)
 
     def set_version(self):
-        # Release builds pass --version explicitly. Otherwise use the version declared in the header.
         if self.version:
             return
+        if os.path.exists(os.path.join(self.recipe_folder, ".git")):
+            describe = Git(self, self.recipe_folder).run("describe --tags --always").lstrip("v")
+            if re.match(r"\d+\.\d+\.\d+", describe):
+                self.version = re.sub(r"-(\d+)-g([0-9a-f]+)$", r"-\1.g\2", describe)
+                return
         header = load(self, os.path.join(self.recipe_folder, "include", "styxe", "version.hpp"))
-        self.version = ".".join(re.findall(r"#define STYXE_VERSION_\w+ (\d+)", header))
+        self.version = re.search(r'#define STYXE_VERSION_STRING "([^"]+)"', header).group(1)
 
     def config_options(self):
         if self.settings.os == "Windows":
@@ -77,7 +81,7 @@ class LibstyxeConan(ConanFile):
 
     def requirements(self):
         # Public headers include libsolace headers and expose its types.
-        self.requires("libsolace/[>0.4.1 <1, include_prerelease]", transitive_headers=True)
+        self.requires("libsolace/[>=0.5.1 <1, include_prerelease]", transitive_headers=True, transitive_libs=True)
 
     def validate(self):
         check_min_cppstd(self, self._min_cppstd)
@@ -97,6 +101,7 @@ class LibstyxeConan(ConanFile):
         tc.cache_variables["STYXE_BUILD_TESTS"] = self._with_tests
         tc.cache_variables["STYXE_BUILD_EXAMPLES"] = False
         tc.cache_variables["STYXE_VERSION"] = str(self.version)
+        tc.variables["STYXE_VERSION"] = str(self.version)
         tc.generate()
 
         CMakeDeps(self).generate()

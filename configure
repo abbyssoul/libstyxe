@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 DIR="$( cd "$( dirname "${0}" )" && pwd )"
-TMP_TARGET_FILE_NAME="$(mktemp Makefile.$(date +"%Y-%m-%d_%T_XXXXXX"))"
+set -e
 TARGET_FILE_NAME=Makefile
 
 # Configurable options
@@ -14,7 +14,7 @@ pkgconfig=false
 generator=Ninja
 
 # Figure out project name:
-project_name=$(basename $DIR)
+project_name=$(basename "$DIR")
 if [ -f "PROJECT.name" ]; then
     project_name="$(cat 'PROJECT.name')"
 else
@@ -25,14 +25,14 @@ fi
 for arg in "$@"; do
     case "$arg" in
     --prefix=*)
-        prefix=`echo $arg | sed 's/--prefix=//'`
+        prefix="${arg#*=}"
         ;;
 
     --conan-profile=*)
-        conan_profile=`echo $arg | sed 's/--conan-profile=//'`
+        conan_profile="${arg#*=}"
         ;;
     --generator=*)
-        generator=`echo $arg | sed 's/--generator=//'`
+        generator="${arg#*=}"
         ;;
 
     --enable-debug )
@@ -60,14 +60,14 @@ for arg in "$@"; do
         profile=true
         ;;
     --disable-profile )
-        profile=true
+        profile=false
         ;;
 
     --enable-pkgconfig )
         pkgconfig=true
         ;;
     --disable-pkgconfig )
-        pkgconfig=true
+        pkgconfig=false
         ;;
 
     --help)
@@ -75,7 +75,7 @@ for arg in "$@"; do
         echo 'options:'
         echo '  --prefix=<path>: installation prefix'
         echo '  --generator=<generator>: CMake generator'
-        echo '  --conan-profile=<profile>: Use custom conan profil'
+        echo '  --conan-profile=<profile>: Use a custom Conan profile'
         echo '  --enable-debug include debug symbols'
         echo '  --disable-debug do not include debug symbols'
         echo '  --enable-sanitizer To enable -fsanitize compiler option'
@@ -87,64 +87,35 @@ for arg in "$@"; do
         echo '  --enable-pkgconfig To include generated .PC library descriptor when installing'
         echo '  --disable-pkgconfig To exclude generated .PC library descriptor when installing'
         echo ''
-        echo 'all invalid options are silently ignored'
         exit 0
         ;;
 
     *)
-        echo "Unexpected option '$arg'"
-        exit 0
+        echo "Unexpected option '$arg'" >&2
+        exit 1
         ;;
     esac
 done
 
 echo "Generating Makefile for ${project_name}..."
-echo "# Generated Makefile for ${project_name}: $(date)" >> "${TMP_TARGET_FILE_NAME}"
-echo "PREFIX ?= ${prefix}" >> "${TMP_TARGET_FILE_NAME}"
-echo "PROJECT ?= ${project_name}" >> "${TMP_TARGET_FILE_NAME}"
-echo "GENERATOR ?= ${generator}" >> "${TMP_TARGET_FILE_NAME}"
-
-
-if $debugsym; then
-    echo 'dbg = -g' >> "${TMP_TARGET_FILE_NAME}"
-fi
-
-if $sanitizer; then
-    echo 'sanitize = address,undefined,leak' >> "${TMP_TARGET_FILE_NAME}"
-fi
-
-if $coverage; then
-    echo 'coverage = -coverage' >> "${TMP_TARGET_FILE_NAME}"
-fi
-
-if $profile; then
-    echo 'profile = -pg' >> "${TMP_TARGET_FILE_NAME}"
-fi
-
-if $pkgconfig; then
-  echo 'PKG_CONFIG = ON' >> "${TMP_TARGET_FILE_NAME}"
-fi
-
-if [ ! -z "$conan_profile" ] ; then
-    echo "CONAN_PROFILE ?= ${conan_profile}" >> "${TMP_TARGET_FILE_NAME}"
-fi
-
-
-if [ ! -z "${CXX}" ] || [ ! -z "${CC}" ] ; then
-    echo "Using custom copiler: CXX=$CXX CC=$CC"
-    printf "\n# Compiler config\n" >> "${TMP_TARGET_FILE_NAME}"
-
-    if [ ! -z "${CXX}" ] ; then
-        echo "CXX ?= ${CXX}" >> "${TMP_TARGET_FILE_NAME}"
-    fi
-
-    if [ ! -z "${CC}" ]; then
-        echo "CC ?= ${CC}" >> "${TMP_TARGET_FILE_NAME}"
-    fi
-fi
-
-echo '' >> "${TMP_TARGET_FILE_NAME}"
-cat Makefile.in >> "${TMP_TARGET_FILE_NAME}"
+TMP_TARGET_FILE_NAME=$(mktemp Makefile.XXXXXX)
+trap 'rm -f "$TMP_TARGET_FILE_NAME"' EXIT
+{
+    echo "# Generated Makefile for ${project_name}: $(date)"
+    echo "PREFIX ?= ${prefix}"
+    echo "PROJECT ?= ${project_name}"
+    echo "GENERATOR ?= ${generator}"
+    if $debugsym; then echo 'dbg = -g'; fi
+    if $sanitizer; then echo 'sanitize = address,undefined,leak'; fi
+    if $coverage; then echo 'coverage = -coverage'; fi
+    if $profile; then echo 'profile = -pg'; fi
+    if $pkgconfig; then echo 'PKG_CONFIG = ON'; fi
+    if [[ -n $conan_profile ]]; then echo "CONAN_PROFILE ?= ${conan_profile}"; fi
+    if [[ -n $CXX ]]; then echo "CXX ?= ${CXX}"; fi
+    if [[ -n $CC ]]; then echo "CC ?= ${CC}"; fi
+    echo
+    cat Makefile.in
+} > "$TMP_TARGET_FILE_NAME"
 
 # Atomic move if above was successful
 mv "${TMP_TARGET_FILE_NAME}" "${TARGET_FILE_NAME}"

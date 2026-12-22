@@ -17,8 +17,13 @@
 #ifndef STYXE_9P_HPP
 #define STYXE_9P_HPP
 
+#include "styxe/errorDomain.hpp"
+
+#include <solace/assert.hpp>
 #include <solace/types.hpp>
 #include <solace/variableSpan.hpp>
+
+#include <limits>
 
 
 namespace styxe {
@@ -58,11 +63,11 @@ struct MessageHeader {
 	Solace::byte	type{0};           //!< Type of the message. @see MessageType.
 	Tag             tag{0};            //!< Message tag for concurrent messages.
 
-	/**
-	 * @brief Get the estimated payload size in bytes.
-	 * @return Payload size in bytes.
-	 */
-	constexpr size_type payloadSize() const noexcept;
+	/// Use this for a header that has not been validated yet.
+	[[nodiscard]] Result<size_type> tryPayloadSize() const noexcept;
+
+	/// Requires a valid frame size, as returned by parseMessageHeader().
+	constexpr size_type payloadSize() const;
 };
 
 
@@ -79,18 +84,40 @@ constexpr size_type headerSize() noexcept {
 			sizeof(MessageHeader::tag);
 }
 
-inline
-constexpr size_type MessageHeader::payloadSize() const noexcept {
-	// Do we care about negative sizes?
+inline constexpr size_type MaxPayloadSize = (std::numeric_limits<size_type>::max)() - headerSize();
+
+inline constexpr size_type
+MessageHeader::payloadSize() const {
+	if (messageSize < headerSize()) {
+		Solace::assertFail("MessageHeader: incomplete header");
+	}
 	return messageSize - headerSize();
 }
 
-
-inline
-constexpr MessageHeader makeHeaderWithPayload(Solace::byte type, Tag tag, size_type payloadSize) noexcept {
-	return { headerSize() + payloadSize, type, tag };
+inline Result<size_type>
+MessageHeader::tryPayloadSize() const noexcept {
+	if (messageSize < headerSize()) {
+		return getCannedError(CannedError::IllFormedHeader_FrameTooShort);
+	}
+	return Solace::Ok(payloadSize());
 }
 
+/// Construct a header for a known-valid count. Use tryMakeHeaderWithPayload for external sizes.
+inline constexpr MessageHeader
+makeHeaderWithPayload(Solace::byte type, Tag tag, Solace::uint64 payloadSize) {
+	if (payloadSize > MaxPayloadSize) {
+		Solace::assertFail("MessageHeader: payload too large");
+	}
+	return {static_cast<size_type>(headerSize() + payloadSize), type, tag};
+}
+
+[[nodiscard]] inline Result<MessageHeader>
+tryMakeHeaderWithPayload(Solace::byte type, Tag tag, Solace::uint64 payloadSize) noexcept {
+	if (payloadSize > MaxPayloadSize) {
+		return getCannedError(CannedError::InvalidMessageSize);
+	}
+	return Solace::Ok(makeHeaderWithPayload(type, tag, payloadSize));
+}
 
 
 /**

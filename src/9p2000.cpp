@@ -45,6 +45,11 @@ const byte OpenMode::CEXEC;
 const byte OpenMode::RCLOSE;
 
 
+StringView
+styxe::getVersionString() noexcept {
+	return STYXE_VERSION_STRING;
+}
+
 
 Version const&
 styxe::getVersion() noexcept {

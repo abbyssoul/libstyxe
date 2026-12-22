@@ -104,8 +104,9 @@ size_type protocolSize(Solace::uint16 value) noexcept;
 size_type protocolSize(Solace::uint32 value) noexcept;
 size_type protocolSize(Solace::uint64 value) noexcept;
 size_type protocolSize(Solace::StringView value) noexcept;
-size_type protocolSize(Solace::MemoryView value) noexcept;
-
+/// Size of the binary data including its four-byte count, checked before narrowing.
+[[nodiscard]] Result<size_type> dataFieldSize(Solace::uint64 byteCount) noexcept;
+[[nodiscard]] Result<size_type> protocolSize(Solace::MemoryView value) noexcept;
 
 
 /** Encode an uint8 value into the output straam.

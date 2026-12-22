@@ -17,7 +17,6 @@
 #include "styxe/messageParser.hpp"
 #include "styxe/decoder.hpp"
 
-#include <limits>
 
 using namespace Solace;
 using namespace styxe;
@@ -277,11 +276,9 @@ getResponseParserTable() noexcept {
 
 Solace::Result<void, Error>
 styxe::validateHeader(MessageHeader header, ByteReader::size_type dataAvailible, size_type maxMessageSize) noexcept {
-	auto const mandatoryHeaderSize = headerSize();
-
-	// Message data sanity checks:
-	if (header.messageSize < mandatoryHeaderSize) {
-		return getCannedError(CannedError::IllFormedHeader_FrameTooShort);
+	auto payload = header.tryPayloadSize();
+	if (!payload) {
+		return payload.moveError();
 	}
 
 	// Just paranoid about huge messages exciding frame size.
@@ -289,7 +286,7 @@ styxe::validateHeader(MessageHeader header, ByteReader::size_type dataAvailible,
 		return getCannedError(CannedError::IllFormedHeader_TooBig);
 	}
 
-	auto const expectedData = header.payloadSize();
+	auto const expectedData = *payload;
 
 	// Make sure we have been given enough data to read a message as requested in the message size.
 	if (expectedData > dataAvailible) {
@@ -327,6 +324,29 @@ styxe::parseMessageHeader(ByteReader& src) {
 }
 
 
+styxe::Result<Frame>
+styxe::readFrame(ByteReader& input, size_type maxMessageSize) noexcept {
+	if (input.remaining() < headerSize()) {
+		return getCannedError(CannedError::NotEnoughData);
+	}
+
+	auto probe	= ByteReader{input.viewRemaining()};
+	auto header = parseMessageHeader(probe);
+	if (!header) {
+		return header.moveError();
+	}
+	if ((*header).messageSize > maxMessageSize) {
+		return getCannedError(CannedError::IllFormedHeader_TooBig);
+	}
+	auto payload = probe.readExact((*header).payloadSize());
+	if (!payload) {
+		return getCannedError(CannedError::NotEnoughData);
+	}
+	input.advance(probe.position());
+	return Frame{*header, (*payload).viewRemaining()};
+}
+
+
 styxe::Result<Request::Version>
 styxe::parseVersionRequest(MessageHeader header, ByteReader& data, size_type maxMessageSize) {
 	auto isValid = validateHeader(header, data.remaining(), maxMessageSize);
@@ -348,14 +368,16 @@ styxe::parseVersionRequest(MessageHeader header, ByteReader& data, size_type max
 }
 
 
-
 styxe::Result<ResponseMessage>
-ResponseParser::parseResponse(MessageHeader header, ByteReader& data) const {
+ParserBase::decodeResponse(ResponseParseTable const& table, MessageHeader header, ByteReader& data) const {
 	auto isValid = validateHeader(header, data.remaining(), maxMessageSize());
 	if (!isValid)
 		return isValid.moveError();
 
-	auto& decoder = _versionedResponseParser[header.type];
+	auto const decoder = table[header.type];
+	if (!decoder) {
+		return getCannedError(CannedError::UnsupportedMessageType);
+	}
 	if (decoder == ::parseResponse<_9P2000E::Response::Session> && header.tag != kNoTag)
 		return getCannedError(CannedError::InvalidTag);
 
@@ -368,12 +390,15 @@ ResponseParser::parseResponse(MessageHeader header, ByteReader& data) const {
 
 
 styxe::Result<RequestMessage>
-RequestParser::parseRequest(MessageHeader header, ByteReader& data) const {
+ParserBase::decodeRequest(RequestParseTable const& table, MessageHeader header, ByteReader& data) const {
 	auto isValid = validateHeader(header, data.remaining(), maxMessageSize());
 	if (!isValid)
 		return isValid.moveError();
 
-	auto& decoder = _versionedRequestParser[header.type];
+	auto const decoder = table[header.type];
+	if (!decoder) {
+		return getCannedError(CannedError::UnsupportedMessageType);
+	}
 	if (decoder == ::parseRequest<_9P2000E::Request::Session> && header.tag != kNoTag)
 		return getCannedError(CannedError::InvalidTag);
 
@@ -391,58 +416,77 @@ ParserBase::messageName(byte messageType) const noexcept {
 }
 
 
+namespace styxe::detail {
 
-styxe::Result<ResponseParser>
-styxe::createResponseParser(Solace::StringView version, size_type maxPayloadSize) noexcept {
-	if (maxPayloadSize > std::numeric_limits<size_type>::max() - headerSize())
-		return getCannedError(CannedError::InvalidMessageSize);
-
-	if (version == kProtocolVersion) {
-		return styxe::Result<ResponseParser>{types::okTag, in_place, maxPayloadSize,
-					messageTypeToString,
-					_9P2000::getResponseParserTable()};
-	} else if (version == _9P2000U::kProtocolVersion) {
-		return styxe::Result<ResponseParser>{types::okTag, in_place, maxPayloadSize,
-					_9P2000U::messageTypeToString,
-					_9P2000U::getResponseParserTable()};
-	} else if (version == _9P2000E::kProtocolVersion) {
-		return styxe::Result<ResponseParser>{types::okTag, in_place, maxPayloadSize,
-					_9P2000E::messageTypeToString,
-					_9P2000E::getResponseParserTable()};
-	} else if (version == _9P2000L::kProtocolVersion) {
-		return styxe::Result<ResponseParser>{types::okTag, in_place, maxPayloadSize,
-					_9P2000L::messageTypeToString,
-					_9P2000L::getResponseParserTable()};
+struct ParserFactory {
+	template <typename Parser, typename Table>
+	static Result<Parser> make(uint64 limit, VersionedNameMapper mapper, Table const& table) noexcept {
+		if (limit > MaxPayloadSize) {
+			return getCannedError(CannedError::InvalidMessageSize);
+		}
+		if (!mapper) {
+			return getCannedError(CannedError::UnsupportedProtocolVersion);
+		}
+		return Parser{static_cast<size_type>(headerSize() + limit), mapper, table};
 	}
+};
 
-	return styxe::Result<ResponseParser>{types::errTag, in_place,
-				getCannedError(CannedError::UnsupportedProtocolVersion)};
-}
+}  // namespace styxe::detail
 
 
 styxe::Result<RequestParser>
-styxe::createRequestParser(StringView version, size_type maxPayloadSize) noexcept {
-	if (maxPayloadSize > std::numeric_limits<size_type>::max() - headerSize())
-		return getCannedError(CannedError::InvalidMessageSize);
-
+styxe::createRequestParser(StringView version, uint64 maxPayloadSize) noexcept {
 	if (version == kProtocolVersion) {
-		return styxe::Result<RequestParser>{types::okTag, in_place, maxPayloadSize,
-					messageTypeToString,
-					_9P2000::getRequestParserTable()};
-	} else if (version == _9P2000U::kProtocolVersion) {
-		return styxe::Result<RequestParser>{types::okTag, in_place, maxPayloadSize,
-					_9P2000U::messageTypeToString,
-					_9P2000U::getRequestParserTable()};
-	} else if (version == _9P2000E::kProtocolVersion) {
-		return styxe::Result<RequestParser>{types::okTag, in_place, maxPayloadSize,
-					_9P2000E::messageTypeToString,
-					_9P2000E::getRequestParserTable()};
-	} else if (version == _9P2000L::kProtocolVersion) {
-		return styxe::Result<RequestParser>{types::okTag, in_place, maxPayloadSize,
-					_9P2000L::messageTypeToString,
-					_9P2000L::getRequestParserTable()};
+		static auto const Table = _9P2000::getRequestParserTable();
+		return detail::ParserFactory::make<RequestParser>(maxPayloadSize, messageTypeToString, Table);
 	}
+	if (version == _9P2000U::kProtocolVersion) {
+		static auto const Table = _9P2000U::getRequestParserTable();
+		return detail::ParserFactory::make<RequestParser>(maxPayloadSize, _9P2000U::messageTypeToString, Table);
+	}
+	if (version == _9P2000E::kProtocolVersion) {
+		static auto const Table = _9P2000E::getRequestParserTable();
+		return detail::ParserFactory::make<RequestParser>(maxPayloadSize, _9P2000E::messageTypeToString, Table);
+	}
+	if (version == _9P2000L::kProtocolVersion) {
+		static auto const Table = _9P2000L::getRequestParserTable();
+		return detail::ParserFactory::make<RequestParser>(maxPayloadSize, _9P2000L::messageTypeToString, Table);
+	}
+	return getCannedError(CannedError::UnsupportedProtocolVersion);
+}
 
-	return styxe::Result<RequestParser>{types::errTag, in_place,
-				getCannedError(CannedError::UnsupportedProtocolVersion)};
+
+styxe::Result<CustomRequestParser>
+styxe::createCustomRequestParser(uint64 maxPayloadSize, VersionedNameMapper mapper,
+								 RequestParseTable const& table) noexcept {
+	return detail::ParserFactory::make<CustomRequestParser>(maxPayloadSize, mapper, table);
+}
+
+
+styxe::Result<ResponseParser>
+styxe::createResponseParser(StringView version, uint64 maxPayloadSize) noexcept {
+	if (version == kProtocolVersion) {
+		static auto const Table = _9P2000::getResponseParserTable();
+		return detail::ParserFactory::make<ResponseParser>(maxPayloadSize, messageTypeToString, Table);
+	}
+	if (version == _9P2000U::kProtocolVersion) {
+		static auto const Table = _9P2000U::getResponseParserTable();
+		return detail::ParserFactory::make<ResponseParser>(maxPayloadSize, _9P2000U::messageTypeToString, Table);
+	}
+	if (version == _9P2000E::kProtocolVersion) {
+		static auto const Table = _9P2000E::getResponseParserTable();
+		return detail::ParserFactory::make<ResponseParser>(maxPayloadSize, _9P2000E::messageTypeToString, Table);
+	}
+	if (version == _9P2000L::kProtocolVersion) {
+		static auto const Table = _9P2000L::getResponseParserTable();
+		return detail::ParserFactory::make<ResponseParser>(maxPayloadSize, _9P2000L::messageTypeToString, Table);
+	}
+	return getCannedError(CannedError::UnsupportedProtocolVersion);
+}
+
+
+styxe::Result<CustomResponseParser>
+styxe::createCustomResponseParser(uint64 maxPayloadSize, VersionedNameMapper mapper,
+								  ResponseParseTable const& table) noexcept {
+	return detail::ParserFactory::make<CustomResponseParser>(maxPayloadSize, mapper, table);
 }

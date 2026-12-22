@@ -19,7 +19,6 @@
 #include "text.hpp"
 
 
-#include <solace/utils.hpp>  // narrow_cast
 #include <limits>
 
 
@@ -56,17 +55,19 @@ styxe::protocolSize(StringView value) noexcept {
 }
 
 
-size_type
-styxe::protocolSize(MemoryView value) noexcept {
-	constexpr auto const maxSize = static_cast<MemoryView::size_type>(std::numeric_limits<size_type>::max());
-	auto const valueSize = value.size();
-	assertIndexInRange(valueSize, maxSize, "protocolSize(:MemoryView)");
-
-    return sizeof(size_type) +  // Var number of elements
-			narrow_cast<size_type>(valueSize);
+styxe::Result<size_type>
+styxe::dataFieldSize(uint64 byteCount) noexcept {
+	if (byteCount > (std::numeric_limits<size_type>::max)() - sizeof(size_type)) {
+		return getCannedError(CannedError::InvalidMessageSize);
+	}
+	return Ok(static_cast<size_type>(sizeof(size_type) + byteCount));
 }
 
 
+styxe::Result<size_type>
+styxe::protocolSize(MemoryView value) noexcept {
+	return dataFieldSize(value.size());
+}
 
 
 Encoder& Encoder::writeBytes(MemoryView bytes) {
@@ -113,7 +114,7 @@ Encoder& styxe::operator<< (Encoder& encoder, StringView str) {
 }
 
 Encoder& styxe::operator<< (Encoder& encoder, MemoryView data) {
-	if (data.size() > std::numeric_limits<size_type>::max())
+	if (!protocolSize(data))
 		return encoder.fail(CannedError::InvalidMessageSize);
 
 	encoder << static_cast<size_type>(data.size());

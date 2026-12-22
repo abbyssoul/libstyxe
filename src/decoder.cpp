@@ -97,22 +97,28 @@ styxe::operator>> (Decoder& decoder, MemoryView& data) {
 Solace::Result<Decoder&, Error>
 styxe::operator>> (Decoder& decoder, WalkPath& path) {
 	auto& buffer = decoder.buffer();
+	auto				probe  = ByteReader{buffer.viewRemaining()};
 	WalkPath::size_type count{};
-	auto result = buffer.readLE(count);
-	if (!result)
+	auto				result = probe.readLE(count);
+	if (!result) {
 		return result.moveError();
-	if (count > kMaxWalkElements)
-		return getCannedError(CannedError::TooManyWalkElements);
-
-	// Validate each length before constructing the lazy view. Tswrite has data after the path.
-	auto const bytes = buffer.viewRemaining();
-	for (WalkPath::size_type i = 0; i < count; ++i) {
-		StringView name;
-		auto segment = decoder >> name;
-		if (!segment)
-			return segment.moveError();
 	}
-	path = WalkPath{count, bytes.slice(0, bytes.size() - buffer.remaining())};
+	if (count > kMaxWalkElements) {
+		return getCannedError(CannedError::TooManyWalkElements);
+	}
+
+	auto names = makeVariableSpan<StringView, var_datum_size_type, EncoderType::LittleEndian>(probe, count);
+	if (!names) {
+		return getCannedError(CannedError::NotEnoughData);
+	}
+	for (auto const name : *names) {
+		if (!isValidText(name.view())) {
+			return getCannedError(CannedError::InvalidString);
+		}
+	}
+	// Commit only the path, leaving any following Tswrite data in the caller's reader.
+	buffer.advance(probe.position());
+	path = *names;
 
 	return Solace::Result<Decoder&, Error>{types::okTag, decoder};
 }

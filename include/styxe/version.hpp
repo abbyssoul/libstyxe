@@ -22,7 +22,8 @@
 
 #define STYXE_VERSION_MAJOR 0
 #define STYXE_VERSION_MINOR 7
-#define STYXE_VERSION_BUILD 9
+#define STYXE_VERSION_BUILD 12
+#define STYXE_VERSION_STRING "0.7.12"
 
 
 namespace styxe {
@@ -33,6 +34,9 @@ namespace styxe {
  * @return Build-version of the library.
  */
 Solace::Version const& getVersion() noexcept;
+
+/// Full package version including any prerelease suffix.
+Solace::StringView getVersionString() noexcept;
 
 }  // end of namespace styxe
 #endif  // STYXE_VERSION_HPP

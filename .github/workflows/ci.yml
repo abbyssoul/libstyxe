@@ -42,6 +42,9 @@ jobs:
           - config: { name: Windows x86_64 MSVC, runner: windows-2025, experimental: true }
             build_type: Release
             shared: true
+          - config: { name: Linux x86_64 GCC, runner: ubuntu-24.04, cc: gcc, cxx: g++ }
+            build_type: Release
+            cppstd: 20
           # The newest standard the library targets, on each compiler family
           - config: { name: Linux x86_64 GCC, runner: ubuntu-24.04, cc: gcc, cxx: g++ }
             build_type: Release
@@ -54,14 +57,16 @@ jobs:
             cppstd: 23
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
 
       - name: Install Conan
-        run: python -m pip install --upgrade conan
+        run: python -m pip install conan==2.34.0
 
       - name: Select compiler
         if: matrix.config.cc
@@ -71,25 +76,44 @@ jobs:
           echo "CXX=${{ matrix.config.cxx }}" >> "$GITHUB_ENV"
 
       - name: Detect Conan profile
-        run: conan profile detect --force
-
-      - name: Export unreleased dependencies
         shell: bash
-        run: bash ci/export-deps.sh
+        run: |
+          conan profile detect --force
+          conan profile show --format=json > ci-profile.json
 
       - name: Cache Conan packages
         uses: actions/cache@v6
         with:
           path: ~/.conan2/p
-          key: conan-${{ matrix.config.runner }}-${{ matrix.config.cxx }}-${{ matrix.cppstd || 17 }}-${{ matrix.build_type }}-${{ hashFiles('conanfile.py') }}
-          restore-keys: conan-${{ matrix.config.runner }}-${{ matrix.config.cxx }}-${{ matrix.cppstd || 17 }}-${{ matrix.build_type }}-
+          key: conan-2.34-${{ matrix.config.runner }}-${{ matrix.config.cxx }}-${{ matrix.cppstd || 17 }}-${{ matrix.build_type }}-${{ matrix.shared }}-${{ hashFiles('conanfile.py', 'ci/export-deps.sh', 'ci-profile.json') }}
+
+      - name: Export pinned dependencies
+        shell: bash
+        run: DEPS_RECORD=build/exports bash ci/export-deps.sh
+
+      - name: Lock the resolved dependency revisions
+        shell: bash
+        run: >
+          conan lock create . --lockfile-out=build/ci.lock
+          -s build_type=${{ matrix.build_type }}
+          -s compiler.cppstd=${{ matrix.cppstd || 17 }}
+          -o "&:shared=${{ matrix.shared && 'True' || 'False' }}"
+      - name: Check the lock against the exported recipes
+        shell: python
+        run: |
+          import json
+          from pathlib import Path
+          locked = {ref.split("%")[0] for ref in json.loads(Path("build/ci.lock").read_text())["requires"]}
+          expected = json.loads(Path("build/exports/libsolace.json").read_text())["reference"]
+          if expected not in locked:
+              raise SystemExit(f"Expected {expected}, resolved {locked}")
 
       - name: Build, test and package
         shell: bash
         # Always build libstyxe itself: Conan would otherwise reuse a binary built for another C++ standard.
         # Dependencies built from source here are tested in their own CI, so skip their tests.
         run: >
-          conan create . --build=missing --build="libstyxe/*"
+          conan create . --lockfile=build/ci.lock --build=missing --build="libstyxe/*"
           -c "libsolace/*:tools.build:skip_test=True"
           -s build_type=${{ matrix.build_type }}
           -s compiler.cppstd=${{ matrix.cppstd || 17 }}
@@ -103,14 +127,37 @@ jobs:
       CC: clang
       CXX: clang++
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - run: python -m pip install --upgrade conan ninja
+      - run: python -m pip install conan==2.34.0 ninja==1.12.1
       - run: conan profile detect --force
       - run: bash ci/export-deps.sh
       - name: Build and run tests
         run: |
           ./configure --enable-debug --enable-sanitizer
-          make test CONAN_FLAGS='-c "libsolace/*:tools.build:skip_test=True"'
+          make test examples CONAN_FLAGS='-c "libsolace/*:tools.build:skip_test=True"'
+
+      - name: Switch standard without cleaning
+        run: |
+          make test CPPSTD=20 CONAN_FLAGS='-c "libsolace/*:tools.build:skip_test=True"'
+          grep -Eq '^CMAKE_CXX_STANDARD:[^=]+=20$' build/Debug/CMakeCache.txt
+
+  install:
+    name: Relocated CMake and pkg-config consumers
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install conan==2.34.0 ninja==1.12.1
+      - run: conan profile detect
+      - run: bash ci/export-deps.sh
+      - name: Install, relocate and compile the README
+        run: bash ci/check-install.sh

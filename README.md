@@ -1,6 +1,6 @@
 # libstyxe
 
-[![Unit tests](https://github.com/abbyssoul/libstyxe/actions/workflows/unit-test.yml/badge.svg)](https://github.com/abbyssoul/libstyxe/actions/workflows/unit-test.yml)
+[![Unit tests](https://github.com/abbyssoul/libstyxe/actions/workflows/ci.yml/badge.svg)](https://github.com/abbyssoul/libstyxe/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
 **libstyxe is a [Sans-I/O](https://sans-io.readthedocs.io/) implementation of the 9P2000 file protocol
@@ -89,7 +89,24 @@ The parser factories take the version string and **maximum payload size**. The n
 includes the seven-byte header. Check that `msize >= styxe::headerSize()` before passing
 `msize - styxe::headerSize()` to either factory.
 
+Built-in parsers share immutable dispatch tables. For your own table use `createCustomRequestParser`
+or `createCustomResponseParser` in place of direct construction. Each custom parser owns its table.
+Rebuild consumers after upgrading because the parser layout changed.
+
+For untrusted sizes use `tryMakeHeaderWithPayload`, `MessageHeader::tryPayloadSize` and
+`dataFieldSize`. The latter includes the four-byte count. Like `protocolSize(MemoryView)`, it
+returns a `Result`. For directory listings, `DirListingWriter::encodeEntry` returns `Skipped`,
+`Written`, `Full` or `Invalid`. Stop on either of the last two and check `finish()` before sending.
+Invalid entries roll back the response.
+
 For a byte stream, a single read can contain part of a message or several messages together.
+
+Use `readFrame(reader, msize)` to consume one frame and borrow its payload. On `NotEnoughData`
+retain the bytes and retry with more input. Any error leaves the cursor unchanged. Pass a reader
+over the returned payload and the returned header to the appropriate parser. Keep the underlying
+storage alive and unchanged for as long as any decoded view is in use.
+
+If framing manually, follow these steps.
 
 1. Buffer the first four bytes and read the little-endian message size. Reject sizes below
    `styxe::headerSize()` or above the negotiated `msize`.
@@ -119,24 +136,22 @@ See [examples and fuzz testing](docs/examples.md) for corpus generation and repl
 
 ## Build and test
 
+CI tests Linux and macOS. Windows builds are experimental. The Make wrapper uses Bash.
 Use a C++17 compiler, Git, CMake 3.15 or later, Make, Ninja and **Conan 2**.
 If you need Conan, install it in a Python virtual environment with
-`python -m pip install 'conan>=2.10,<3'`. Run `conan profile detect` once if you have no default
+`python -m pip install conan==2.34.0`. Run `conan profile detect` once if you have no default
 profile. Check that `conan profile show` matches the compiler you intend to use.
 
+Export [libsolace](https://github.com/abbyssoul/libsolace) first. The minimum supported version and
+default CI input are v0.5.1. For local edits, substitute `DEPS_SOURCE=.. bash ci/export-deps.sh`
+to export the sibling checkout.
+
 ```sh
+bash ci/export-deps.sh
 ./configure
 make
 make test
 make examples
-```
-
-libstyxe builds on the refreshed [libsolace](https://github.com/abbyssoul/libsolace), which is not on
-ConanCenter yet. Export its recipe into the Conan cache once, before the first build:
-
-```sh
-bash ci/export-deps.sh               # clones libsolace into build/deps
-DEPS_SOURCE=.. bash ci/export-deps.sh  # or uses a sibling ../libsolace checkout
 ```
 
 The Make wrapper then installs dependencies with Conan, building libsolace from source, and configures
@@ -169,16 +184,28 @@ Use `-o 'libstyxe/*:shared=True'` for a shared library. A consumer using Conan's
 can include `<styxe/styxe.hpp>` and link the imported target, which also supplies libsolace.
 
 ```cmake
+cmake_minimum_required(VERSION 3.15)
+project(consumer LANGUAGES CXX)
 find_package(libstyxe CONFIG REQUIRED)
-target_link_libraries(my_app PRIVATE libstyxe::libstyxe)
+add_executable(example example.cpp)
+target_link_libraries(example PRIVATE libstyxe::libstyxe)
 ```
+
+Save the example above as `example.cpp`. It exits successfully without printing output.
+For a standalone installation run `./configure --enable-pkgconfig --prefix=/your/prefix` then
+`make install`. Include both installation prefixes for libstyxe and libsolace in `CMAKE_PREFIX_PATH`
+or their pkg-config directories in `PKG_CONFIG_PATH`. Check with `pkg-config --modversion libstyxe`.
+
+The checkout version comes from the latest reachable tag plus commit count and hash when ahead.
+Explicit Conan versions and release archives preserve prerelease suffixes in `getVersionString()`.
+`getVersion()` returns the numeric core. These are library versions, separate from 9P dialect IDs.
 
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the patch workflow and [coding conventions](docs/coding_convention.md)
 for the project's C++ style. Run `make codecheck` with cpplint and Cppcheck installed before
-submitting code changes. The [libsolace refresh notes](docs/libsolace-notes.md) describe proposed
-improvements to the underlying buffer and string APIs.
+submitting code changes. The [libsolace refresh notes](docs/libsolace-notes.md) cover checked input and
+possible improvements to the underlying buffer and string APIs.
 
 ## License
 

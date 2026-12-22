@@ -6,6 +6,7 @@ set(TEST_SOURCE_FILES
 
         test_messageParser.cpp
         test_conformance.cpp
+        test_wireFrames.cpp
 
         test_9P2000.cpp
         test_9P2000e.cpp

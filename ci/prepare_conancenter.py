@@ -25,13 +25,15 @@ def prepend(path, section, version, entry):
     path.write_text(text.rstrip() + "\n")
 
 
-def prepare(index, archive, version):
+def prepare(index, archive, version, local=False):
     if not VERSION.fullmatch(version):
         raise ValueError("Invalid release version")
     if archive.name != f"libstyxe-{version}-source.tar.gz":
         raise ValueError("Source archive must match the release version")
 
     url = f"https://github.com/abbyssoul/libstyxe/releases/download/v{version}/{archive.name}"
+    if local:
+        url = archive.resolve().as_uri()
     checksum = hashlib.sha256(archive.read_bytes()).hexdigest()
     recipe = index / "recipes/libstyxe"
     folder = recipe / "all"
@@ -55,5 +57,6 @@ if __name__ == "__main__":
     parser.add_argument("index", type=Path)
     parser.add_argument("archive", type=Path)
     parser.add_argument("version")
+    parser.add_argument("--local", action="store_true", help="Use the local archive for a pre-publication test")
     args = parser.parse_args()
-    prepare(args.index, args.archive, args.version)
+    prepare(args.index, args.archive, args.version, args.local)

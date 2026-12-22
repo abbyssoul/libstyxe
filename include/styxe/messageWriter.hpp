@@ -30,6 +30,9 @@ namespace styxe {
  */
 inline
 Encoder& operator<< (Encoder& encoder, MessageHeader value) {
+	if (value.messageSize < headerSize()) {
+		return encoder.fail(CannedError::IllFormedHeader_FrameTooShort);
+	}
 	return encoder << value.messageSize
 				   << value.type
 				   << value.tag;
@@ -111,6 +114,7 @@ struct MessageWriterBase {
 
 private:
 	friend struct PathDataWriter;
+	friend struct PartialDataWriter;
 	bool _pendingData{false};
 
    /// Data encoder used to write data out
@@ -179,7 +183,7 @@ struct PartialDataWriter {
 		_writer.updateMessageSize();
 	}
 
-	MessageWriterBase& update(size_type dataSize);
+	MessageWriterBase& update(Solace::uint64 dataSize);
 
 	/**
 	 * Write data field to the output writer.
@@ -191,6 +195,8 @@ struct PartialDataWriter {
 	Solace::MutableMemoryView viewRemainder();
 
 private:
+	bool fitsFrame(Solace::uint64 dataSize) const noexcept;
+
 	MessageWriterBase&						_writer;
 	Solace::ByteWriter::size_type const		_segmentsPos;   //!< A position in the output stream where path segments start.
 	size_type								_dataSize{0};   //!< Total size of data written so far

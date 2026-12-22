@@ -21,15 +21,29 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - name: Build and test the tagged packages
         run: |
-          python -m pip install 'conan>=2.10,<3'
+          python -m pip install conan==2.34.0
           conan profile detect
           python ci/package.py "$GITHUB_REF_NAME"
+      - name: Check the public recipe against the staged source archive
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install pyyaml==6.0.3
+          export CONAN_HOME="$RUNNER_TEMP/recipe-check"
+          conan profile detect
+          bash ci/export-deps.sh
+          version=${GITHUB_REF_NAME#v}
+          python ci/prepare_conancenter.py --local build/index "build/dist/libstyxe-$version-source.tar.gz" "$version"
+          for shared in False True; do
+            conan create build/index/recipes/libstyxe/all --version="$version" --build=missing \
+              -s compiler.cppstd=17 -o "libstyxe/*:shared=$shared"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-${{ matrix.os }}
@@ -79,9 +93,6 @@ jobs:
     needs: publish
     if: github.repository == 'abbyssoul/libstyxe'
     runs-on: ubuntu-24.04
-    env:
-      CC: gcc-11
-      CXX: g++-11
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,7 +112,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python -m pip install 'conan>=2.10,<3' pyyaml
+          python -m pip install conan==2.34.0 pyyaml==6.0.3
           version=${GITHUB_REF_NAME#v}
           archive="libstyxe-$version-source.tar.gz"
           gh release download "$GITHUB_REF_NAME" --pattern "$archive" --pattern SHA256SUMS
@@ -116,14 +127,12 @@ jobs:
           path: conancenter.patch
           if-no-files-found: error
           overwrite: true
-      - name: Test the submission with ConanCenter's libsolace binary
+      - name: Test the submission with ConanCenter's libsolace recipe
         run: |
-          sudo apt-get update
-          sudo apt-get install -y g++-11
           conan profile detect
           for shared in False True; do
             conan create index/recipes/libstyxe/all --version="${GITHUB_REF_NAME#v}" \
-              -s compiler.cppstd=17 -o "libstyxe/*:shared=$shared"
+              --build=missing -s compiler.cppstd=17 -o "libstyxe/*:shared=$shared"
           done
       - name: Submit the tested recipe for review
         env:

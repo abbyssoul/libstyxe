@@ -23,6 +23,7 @@
 #include "styxe/9p2000L.hpp"
 
 #include <array>
+#include <functional>
 #include <variant>
 
 
@@ -149,6 +150,15 @@ validateHeader(MessageHeader header, Solace::ByteReader::size_type dataAvailible
 Result<MessageHeader>
 parseMessageHeader(Solace::ByteReader& byteStream);
 
+/// A complete message. The payload borrows the input storage.
+struct Frame {
+	MessageHeader	   header;
+	Solace::MemoryView payload;
+};
+
+/// Consume one frame only on success. NotEnoughData means the caller can retry with more bytes.
+[[nodiscard]] Result<Frame> readFrame(Solace::ByteReader& input, size_type maxMessageSize) noexcept;
+
 /**
  * Parse a version request message from a byte stream.
  * @param header Fixed-size message header.
@@ -159,156 +169,91 @@ Result<Request::Version>
 parseVersionRequest(MessageHeader header, Solace::ByteReader& byteStream, size_type maxMessageSize);
 
 
-/**
- * Base class for 9p message parsers.
- * This class incapsulate common parts between request and response parser.
- */
-struct ParserBase {
+namespace detail {
+struct ParserFactory;
+}
 
-	/**
-	 * Construct a new ParserBase
-	 * @param payloadSize Maximum negoriated payload size in bytes. Note: message size is payload + header..
-	 * @param nameMapper A function to convert message code to strings. It depends on selected protocol version.
-	 */
-	constexpr ParserBase(size_type payloadSize, VersionedNameMapper nameMapper) noexcept
-		: _maxPayloadSize{payloadSize}
-		, _nameMapper{nameMapper}
-	{}
-
-	/**
-	 * Get a string representation of the message name given the op-code.
-	 * @param messageType Message op-code to convert to a string.
-	 * @return A string representation of a given message code.
-	 */
+/// Parsers are immutable. Message fields borrow the caller's frame buffer.
+class ParserBase {
+public:
 	Solace::StringView messageName(Solace::byte messageType) const noexcept;
+	size_type		   maxMessageSize() const noexcept { return _maxMessageSize; }
 
-	/**
-	 * Get maximum message size in bytes. That includes size of a message header and the payload.
-	 * @return Negotiated maximum size of a message in bytes.
-	 */
-	size_type maxMessageSize() const noexcept { return headerSize() + _maxPayloadSize; }
+protected:
+	constexpr ParserBase(size_type messageSize, VersionedNameMapper mapper) noexcept
+		: _maxMessageSize{messageSize}
+		, _nameMapper{mapper} {}
 
-private:
-	size_type				_maxPayloadSize;		/// Initial value of the maximum message payload size in bytes.
-	VersionedNameMapper		_nameMapper;
-
-};
-
-
-/**
- * An implementation of 9p response message parser.
- *
- * The protocol is state-full as version, supported extentions and messages size are negotiated.
- * Thus this info must be preserved during communication. Instance of this class serves this purpose as well as
- * helps with message parsing.
- *
- * @note The implementation of the protocol does not allocate memory for any operation.
- * Message parser acts on an instance of the user provided Solace::ByteReader and any message data such as
- * name string or data read from a file is actually a pointer to the underlying ReadBuffer storage.
- * Thus it is user's responsibility to manage lifetime of that buffer.
- * (That is not technically correct as current implementation does allocate memory when dealing with Solace::Path
- * objects as there is no currently availiable PathView version)
- *
- * In order to create 9P2000 messages please @see MessageWriter.
- */
-struct ResponseParser final :
-		public ParserBase {
-
-	/**
-	 * Construct a new instance of the parser.
-	 * @param maxPayloadSize Maximum message paylaod size in bytes.
-	 * @param nameMapper A pointer to a map-function to convert message op-codes to message name string.
-	 * @param parserTable A table of version specific opcode parser methods.
-	 */
-	ResponseParser(size_type maxPayloadSize, VersionedNameMapper nameMapper, ResponseParseTable	parserTable) noexcept
-		: ParserBase{maxPayloadSize, nameMapper}
-		, _versionedResponseParser{Solace::mv(parserTable)}
-	{}
-
-	/**
-	 * Parse 9P Response type message from a byte buffer.
-	 * This is the primiry method used by a client to parse response from the server.
-	 *
-	 * @param header Message header.
-	 * @param data Byte buffer to read message content from.
-	 * @return Resulting message if parsed successfully or an error otherwise.
-	 */
-	Result<ResponseMessage>
-	parseResponse(MessageHeader header, Solace::ByteReader& data) const;
+	Result<RequestMessage>	decodeRequest(RequestParseTable const& table, MessageHeader header,
+										  Solace::ByteReader& data) const;
+	Result<ResponseMessage> decodeResponse(ResponseParseTable const& table, MessageHeader header,
+										   Solace::ByteReader& data) const;
 
 private:
-	ResponseParseTable	_versionedResponseParser;  /// Parser V-table.
+	size_type			_maxMessageSize;
+	VersionedNameMapper _nameMapper;
 };
 
-
-
-/**
- * An implementation of 9p request message parser.
- *
- * The protocol is state-full as version, supported extentions and messages size are negotiated.
- * Thus this info must be preserved during communication. Instance of this class serves this purpose as well as
- * helps with message parsing.
- *
- * @note The implementation of the protocol does not allocate memory for any operation.
- * Message parser acts on an instance of the user provided Solace::ByteReader and any message data such as
- * name string or data read from a file is actually a pointer to the underlying ReadBuffer storage.
- * Thus it is user's responsibility to manage lifetime of that buffer.
- * (That is not technically correct as current implementation does allocate memory when dealing with Solace::Path
- * objects as there is no currently availiable PathView version)
- *
- * In order to create 9P2000 messages please @see RequestWriter.
- */
-struct RequestParser final :
-		public ParserBase {
-
-	/**
-	 * Construct a new instance of the parser.
-	 * @param maxPayloadSize Maximum message paylaod size in bytes.
-	 * @param nameMapper A pointer to a map-function to convert message op-codes to message name string.
-	 * @param parserTable A table of version specific opcode parser methods.
-	 */
-	RequestParser(size_type maxPayloadSize, VersionedNameMapper	nameMapper, RequestParseTable parserTable) noexcept
-		: ParserBase{maxPayloadSize, nameMapper}
-		, _versionedRequestParser{Solace::mv(parserTable)}
-	{}
-
-	/**
-	 * Parse 9P Request type message from a byte buffer.
-	 * This is the primiry method used by a server implementation to parse requests from a client.
-
-	 * @param header Message header.
-	 * @param data Byte buffer to read message content from.
-	 * @return Resulting message if parsed successfully or an error otherwise.
-	 */
-	Result<RequestMessage>
-	parseRequest(MessageHeader header, Solace::ByteReader& data) const;
+/// Built-in dialects borrow static tables. A custom parser holds its own table inline.
+template <typename Storage>
+class BasicRequestParser final : public ParserBase {
+public:
+	Result<RequestMessage> parseRequest(MessageHeader header, Solace::ByteReader& data) const {
+		return decodeRequest(_table, header, data);
+	}
 
 private:
-	RequestParseTable	_versionedRequestParser;   /// Parser 'V-table'.
+	friend struct detail::ParserFactory;
+
+	BasicRequestParser(size_type messageSize, VersionedNameMapper mapper, Storage table) noexcept
+		: ParserBase{messageSize, mapper}
+		, _table{Solace::mv(table)} {}
+
+	Storage _table;
 };
 
+using RequestParser		  = BasicRequestParser<std::reference_wrapper<RequestParseTable const>>;
+using CustomRequestParser = BasicRequestParser<RequestParseTable>;
+
+/// maxPayloadSize is the negotiated msize minus headerSize().
+[[nodiscard]] Result<RequestParser> createRequestParser(Solace::StringView version,
+														Solace::uint64	   maxPayloadSize) noexcept;
+
+/// Copy a custom opcode table. Null slots reject unsupported opcodes.
+[[nodiscard]] Result<CustomRequestParser> createCustomRequestParser(Solace::uint64			 maxPayloadSize,
+																	VersionedNameMapper		 mapper,
+																	RequestParseTable const& table) noexcept;
 
 
-/**
- * Create a new parser for a given protocol version and max message size.
- *
- * @param version Version of the protocol to use.
- * @param maxPayloadSize Negotiated msize minus headerSize().
- * @return A parser or an error for an unsupported version or unrepresentable message size.
- */
-Result<ResponseParser>
-createResponseParser(Solace::StringView version, size_type maxPayloadSize) noexcept;
+/// Built-in dialects borrow static tables. A custom parser holds its own table inline.
+template <typename Storage>
+class BasicResponseParser final : public ParserBase {
+public:
+	Result<ResponseMessage> parseResponse(MessageHeader header, Solace::ByteReader& data) const {
+		return decodeResponse(_table, header, data);
+	}
 
+private:
+	friend struct detail::ParserFactory;
 
-/**
- * Create a new request message parser for a given protocol version.
- *
- * @param version Version of the protocol to use.
- * @param maxPayloadSize Negotiated msize minus headerSize().
- * @return A parser or an error for an unsupported version or unrepresentable message size.
- */
-Result<RequestParser>
-createRequestParser(Solace::StringView version, size_type maxPayloadSize) noexcept;
+	BasicResponseParser(size_type messageSize, VersionedNameMapper mapper, Storage table) noexcept
+		: ParserBase{messageSize, mapper}
+		, _table{Solace::mv(table)} {}
+
+	Storage _table;
+};
+
+using ResponseParser	   = BasicResponseParser<std::reference_wrapper<ResponseParseTable const>>;
+using CustomResponseParser = BasicResponseParser<ResponseParseTable>;
+
+/// maxPayloadSize is the negotiated msize minus headerSize().
+[[nodiscard]] Result<ResponseParser> createResponseParser(Solace::StringView version,
+														  Solace::uint64	 maxPayloadSize) noexcept;
+
+/// Copy a custom opcode table. Null slots reject unsupported opcodes.
+[[nodiscard]] Result<CustomResponseParser> createCustomResponseParser(Solace::uint64			maxPayloadSize,
+																	  VersionedNameMapper		mapper,
+																	  ResponseParseTable const& table) noexcept;
 
 
 // Type constraints

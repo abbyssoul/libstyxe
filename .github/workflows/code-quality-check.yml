@@ -10,11 +10,13 @@ jobs:
   lint:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - run: python -m pip install --upgrade cpplint conan ninja
+      - run: python -m pip install cpplint==1.6.1 conan==2.34.0 ninja==1.12.1
       - run: conan profile detect --force
 
       - name: configure
@@ -23,12 +25,20 @@ jobs:
       - name: Cpplint
         run: make cpplint
 
-      - name: Install cppcheck
-        run: sudo apt-get update && sudo apt-get install -y cppcheck
+      - name: Build pinned Cppcheck
+        run: |
+          git clone --depth 1 --branch 2.23.0 https://github.com/danmar/cppcheck.git tools/cppcheck
+          make -C tools/cppcheck -j2 cppcheck
 
       # Cppcheck reads the compile commands of a configured build, so it needs the dependencies.
-      - name: Export unreleased dependencies
+      - name: Export pinned dependencies
         run: bash ci/export-deps.sh
 
       - name: Cppcheck
-        run: make cppcheck CONAN_FLAGS='-c tools.build:skip_test=True'
+        run: make cppcheck CPPCHECK=tools/cppcheck/cppcheck CONAN_FLAGS='-c "libsolace/*:tools.build:skip_test=True"'
+
+      - name: Check API documentation
+        run: |
+          sudo apt-get update && sudo apt-get install -y doxygen
+          make doc
+          test -s docs/html/index.html

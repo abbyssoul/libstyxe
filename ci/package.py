@@ -1,6 +1,7 @@
 """Build and test a tagged release from a clean copy of the tracked source files."""
 import argparse
 import json
+import os
 import platform
 import re
 import shlex
@@ -28,6 +29,10 @@ def stage_source(source, version):
         text, count = re.subn(rf"^{define} \d+$", f"{define} {number}", text, flags=re.MULTILINE)
         if count != 1:
             raise ValueError(f"Expected one {define} in {header}")
+    text, count = re.subn(r'^#define STYXE_VERSION_STRING ".*"$', f'#define STYXE_VERSION_STRING "{version}"',
+                          text, flags=re.MULTILINE)
+    if count != 1:
+        raise ValueError(f"Missing version string in {header}")
     header.write_text(text)
 
 
@@ -55,11 +60,22 @@ def package(version, work, output):
         shutil.copytree(root / "licenses", bundle / "licenses" / name)
 
     # Check the installed layout without access to Conan's CMake generators.
-    flags = subprocess.check_output(["pkg-config", "--cflags", "--libs",
-                                     str(bundle / "lib/pkgconfig/libstyxe.pc")], text=True)
+    pcdir = bundle / "lib/pkgconfig"
+    # Conan normally generates this descriptor for consumers via PkgConfigDeps.
+    solace = next(node["version"] for node in nodes if node.get("name") == "libsolace")
+    (pcdir / "libsolace.pc").write_text(
+        "prefix=${pcfiledir}/../..\nName: libsolace\nDescription: Solace C++ library\n"
+        f"Version: {solace}\n"
+        "Libs: -L${prefix}/lib -lsolace\nLibs.private: -lm\nCflags: -I${prefix}/include\n")
+    env = dict(os.environ, PKG_CONFIG_PATH=str(pcdir), PKG_CONFIG_LIBDIR=str(pcdir))
+    actual = subprocess.check_output(["pkg-config", "--modversion", "libstyxe"], env=env, text=True)
+    if actual.strip() != version:
+        raise ValueError(f"Expected {version}, found {actual.strip()}")
+    flags = subprocess.check_output(["pkg-config", "--static", "--cflags", "--libs", "libstyxe"],
+                                    env=env, text=True)
     subprocess.run(["c++", "-std=c++17", source / "test_package/example.cpp", *shlex.split(flags),
                     "-o", work / "consumer"], check=True)
-    subprocess.run([work / "consumer"], check=True)
+    subprocess.run([work / "consumer", version], check=True)
     shutil.make_archive(str(output / bundle.name), "gztar", work, bundle.name)
 
 

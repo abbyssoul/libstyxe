@@ -4,7 +4,7 @@ from conan import ConanFile
 from conan.errors import ConanInvalidConfiguration
 from conan.tools.build import check_min_cppstd
 from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
-from conan.tools.files import copy, get, rmdir
+from conan.tools.files import copy, get
 
 required_conan_version = ">=2.0"
 
@@ -33,7 +33,7 @@ class LibstyxeConan(ConanFile):
         cmake_layout(self, src_folder="src")
 
     def requirements(self):
-        self.requires("libsolace/0.4.1", transitive_headers=True, transitive_libs=True)
+        self.requires("libsolace/0.5.1", transitive_headers=True, transitive_libs=True)
 
     def validate(self):
         if self.settings.os == "Windows":
@@ -49,6 +49,8 @@ class LibstyxeConan(ConanFile):
         tc = CMakeToolchain(self)
         tc.cache_variables["STYXE_BUILD_TESTS"] = False
         tc.cache_variables["STYXE_BUILD_EXAMPLES"] = False
+        tc.cache_variables["PKG_CONFIG"] = False
+        tc.cache_variables["STYXE_VERSION"] = str(self.version)
         tc.variables["STYXE_VERSION"] = str(self.version)
         tc.generate()
 
@@ -60,7 +62,6 @@ class LibstyxeConan(ConanFile):
     def package(self):
         CMake(self).install()
         copy(self, "LICENSE", self.source_folder, os.path.join(self.package_folder, "licenses"))
-        rmdir(self, os.path.join(self.package_folder, "lib", "pkgconfig"))
 
     def package_info(self):
         self.cpp_info.libs = ["styxe"]

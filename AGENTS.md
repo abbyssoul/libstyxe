@@ -14,10 +14,7 @@ Apply them to library code, examples and tests. Keep changes local and keep the 
   `std::move`/`std::forward`. Use libsolace views and containers rather than STL ones. Views are trivially
   copyable: pass them by value.
 - Format with `.clang-format`: tabs, 120 columns, and the return type on its own line in top-level definitions.
-- Dependencies that are not released yet (libsolace) must be exported to the Conan cache first:
-  `bash ci/export-deps.sh` (or `DEPS_SOURCE=.. bash ci/export-deps.sh` to use sibling checkouts).
-- `make test` runs `conan install` only when `build/<type>/CMakeCache.txt` is missing. After changing a sibling
-  dependency, export it again (`conan export .` in its checkout) and delete that file, or the build keeps the old
-  package: this hid a libkasofs fix from libapsio's tests more than once.
+- Export libsolace v0.5.1 with `bash ci/export-deps.sh` or use `DEPS_SOURCE=.. bash ci/export-deps.sh`
+  for the sibling checkout. Re-export after edits. Make refreshes the Conan graph on every invocation.
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md) for tests and checks: register new test files in `test/CMakeLists.txt`
   and run `make test` and `make codecheck`.

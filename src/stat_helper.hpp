@@ -41,18 +41,22 @@ Encoder& writeStat(Encoder& encoder, T const& stat, Extra const&... extra) {
 template<typename T, typename... Extra>
 Result<Decoder&> readStat(Decoder& decoder, T& stat, Extra&... extra) {
 	auto& data = decoder.buffer();
-	if (!data.readLE(stat.size) || stat.size > data.remaining())
+	auto  probe = Solace::ByteReader{data.viewRemaining()};
+	if (!probe.readLE(stat.size))
 		return getCannedError(CannedError::InvalidStatSize);
 
-	Solace::ByteReader record{data.viewRemaining().slice(0, stat.size)};
-	auto result = decode(record, stat.type, stat.dev, stat.qid, stat.mode, stat.atime, stat.mtime, stat.length,
-						stat.name, stat.uid, stat.gid, stat.muid, extra...);
+	auto record = probe.readExact(stat.size);
+	if (!record)
+		return getCannedError(CannedError::InvalidStatSize);
+
+	auto result = decode(*record, stat.type, stat.dev, stat.qid, stat.mode, stat.atime, stat.mtime, stat.length,
+						 stat.name, stat.uid, stat.gid, stat.muid, extra...);
 	if (!result)
 		return result.moveError();
-	if (record.hasRemaining())
+	if ((*record).hasRemaining())
 		return getCannedError(CannedError::InvalidStatSize);
 
-	data.advance(stat.size);
+	data.advance(probe.position());
 	return Result<Decoder&>{Solace::types::okTag, decoder};
 }
 

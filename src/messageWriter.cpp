@@ -75,16 +75,26 @@ PartialDataWriter::viewRemainder() {
 }
 
 
+bool
+PartialDataWriter::fitsFrame(uint64 dataSize) const noexcept {
+	auto const field = dataFieldSize(dataSize);
+	return field && _segmentsPos >= _writer._pos &&
+		   _segmentsPos - _writer._pos <= (std::numeric_limits<size_type>::max)() - *field;
+}
+
+
 MessageWriterBase&
-PartialDataWriter::update(size_type dataSize) {
+PartialDataWriter::update(uint64 dataSize) {
 	auto& encoder = _writer.encoder();
 	auto& buffer = encoder.buffer();
 	if (encoder.ok()) {
 		auto const start = _segmentsPos + sizeof(_dataSize);
-		if (start > buffer.limit() || dataSize > buffer.limit() - start || !buffer.position(start + dataSize)) {
+		if (!fitsFrame(dataSize)) {
+			encoder.fail(CannedError::InvalidMessageSize);
+		} else if (start > buffer.limit() || dataSize > buffer.limit() - start || !buffer.position(start + dataSize)) {
 			encoder.fail(CannedError::OutputTooSmall);
 		} else {
-			_dataSize = dataSize;
+			_dataSize = static_cast<size_type>(dataSize);
 			encoder.patch(_segmentsPos, _dataSize);
 		}
 	}
@@ -97,7 +107,7 @@ PartialDataWriter::update(size_type dataSize) {
 MessageWriterBase&
 PartialDataWriter::data(MemoryView value) {
 	auto& encoder = _writer.encoder();
-	if (value.size() > std::numeric_limits<size_type>::max() - _dataSize) {
+	if (value.size() > (std::numeric_limits<size_type>::max)() - _dataSize || !fitsFrame(_dataSize + value.size())) {
 		encoder.fail(CannedError::InvalidMessageSize);
 	} else {
 		encoder.writeBytes(value);

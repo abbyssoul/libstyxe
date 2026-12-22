@@ -28,6 +28,7 @@
 #include <solace/string.hpp>   // Error.toString() is partial without it
 #include <solace/result.hpp>
 
+#include <limits>
 #include <variant>
 
 
@@ -479,6 +480,26 @@ size_type protocolSize(_9P2000U::StatEx const& value) noexcept;
  *
  */
 struct DirListingWriter {
+	enum class Status {
+		Skipped,  ///< Entire record precedes the requested offset.
+		Written,  ///< Entire record fits and has been committed.
+		Full,	  ///< Stop and finish the valid partial reply.
+		Invalid	  ///< Stop. The response writer retains the error for finish().
+	};
+
+	[[nodiscard]] Status encodeEntry(Stat const& stat);
+	[[nodiscard]] Status encodeEntry(_9P2000U::StatEx const& stat);
+
+	/// Check the inner stat size before narrowing to the two-byte wire count.
+	template <typename StatType>
+	[[nodiscard]] static Result<var_datum_size_type> trySizeStat(StatType const& stat) noexcept {
+		auto const size = protocolSize(stat) - sizeof(stat.size);
+		if (size > (std::numeric_limits<var_datum_size_type>::max)()) {
+			return getCannedError(CannedError::InvalidStatSize);
+		}
+		return Solace::Ok(static_cast<var_datum_size_type>(size));
+	}
+
 
 	/**
 	 * Estimate the number of bytes required to serialize a give stat instance.
@@ -487,7 +508,7 @@ struct DirListingWriter {
 	 */
 	template<typename StatType>
 	static var_datum_size_type sizeStat(StatType const& stat) {
-		return Solace::narrow_cast<var_datum_size_type>(protocolSize(stat) - sizeof(stat.size));
+		return trySizeStat(stat).unwrap();
 	}
 
 	/**
@@ -518,8 +539,8 @@ struct DirListingWriter {
 	constexpr auto bytesEncoded() const noexcept { return _bytesEncoded; }
 
 private:
-	template<typename StatType>
-	bool encodeEntry(StatType const& stat);
+	template <typename StatType>
+	Status writeEntry(StatType const& stat);
 
 	Solace::ByteWriter::size_type	_dataPosition;
 

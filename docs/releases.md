@@ -8,11 +8,12 @@ Use a new version for each release. Restrict creation of release tags to trusted
 ## GitHub Releases
 
 1. On Linux and macOS, [the builder](../ci/package.py) copies tracked files into a temporary directory
-   and sets the numeric version in `include/styxe/version.hpp`. The Conan package and pkg-config file
+   and sets the numeric and full versions in `include/styxe/version.hpp`. The Conan package and pkg-config file
    carry the full version including any prerelease suffix.
 2. Conan builds the package, runs the unit suite and tests a consumer. A second consumer builds against
    the unpacked files using pkg-config. The archives include both static libraries and their headers
-   and licenses. Linux also produces the versioned source archive.
+   and licenses. Linux also produces the versioned source archive and tests the ConanCenter
+   template with this archive and the pinned libsolace source before publishing.
 3. Once both platforms succeed, a separate job with `contents: write` creates a GitHub Release from the
    existing tag and attaches all three archives and `SHA256SUMS`. The workflow uses the built-in
    GitHub token. Verify a download with `sha256sum --check --ignore-missing SHA256SUMS`.
@@ -32,8 +33,8 @@ the GitHub Release source archive and its SHA-256 digest. The first submission u
 [recipe template](../ci/conancenter/conanfile.py) and [consumer](../test_package). Subsequent versions
 extend the index's existing version and source mappings, preserving upstream edits.
 
-The submission check uses a clean Conan cache and the publicly distributed GCC 11 build of
-`libsolace/0.4.1`. It exercises both static and shared libstyxe packages. See the
+The submission check uses a clean Conan cache and the public recipe for
+`libsolace/0.5.1`. It exercises both static and shared libstyxe packages. See the
 [libsolace notes](libsolace-notes.md) for the current dependency limitation.
 
 To enable automatic submission, keep a public `abbyssoul/conan-center-index` fork and configure
