@@ -39,6 +39,6 @@ jobs:
 
       - name: Check API documentation
         run: |
-          sudo apt-get update && sudo apt-get install -y doxygen
+          sudo apt-get update && sudo apt-get install -y doxygen graphviz
           make doc
           test -s docs/html/index.html
