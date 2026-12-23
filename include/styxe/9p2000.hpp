@@ -36,32 +36,33 @@ namespace styxe {
 
 
 /// Protocol version literal
-extern const Solace::StringLiteral kProtocolVersion;
+inline constexpr Solace::StringLiteral kProtocolVersion{"9P2000"};
 
 /**
  * Minimum frame size that can used by the protocol.
  * @note: server/client should negotiate actual frame size that is larger then that.
+ * Space for a TWalk of 16 names of 256 bytes.
  */
-extern const size_type kMinMessageSize;
+inline constexpr size_type kMinMessageSize = 4145;
 
 /**
  * Maximum frame size that can transmitted by the protocol.
  * @note: server/client can negotiate actual frame size to be less then that.
  */
-extern const size_type kMaxMessageSize;
+inline constexpr size_type kMaxMessageSize = 8*1024;
 
 
 /**
  *  Flags for the mode field in TOpen and TCreate messages
  */
 struct OpenMode {
-	static const Solace::byte READ   = 0;     //!< open read-only
-	static const Solace::byte WRITE  = 1;     //!< open write-only
-	static const Solace::byte RDWR   = 2;     //!< open read-write
-	static const Solace::byte EXEC   = 3;     //!< execute (== read but check execute permission)
-	static const Solace::byte TRUNC  = 16;    //!< or'ed in (except for exec), truncate file first
-	static const Solace::byte CEXEC  = 32;    //!< or'ed in, close on exec
-	static const Solace::byte RCLOSE = 64;    //!< or'ed in, remove on close
+	static constexpr Solace::byte READ   = 0;     //!< open read-only
+	static constexpr Solace::byte WRITE  = 1;     //!< open write-only
+	static constexpr Solace::byte RDWR   = 2;     //!< open read-write
+	static constexpr Solace::byte EXEC   = 3;     //!< execute (== read but check execute permission)
+	static constexpr Solace::byte TRUNC  = 16;    //!< or'ed in (except for exec), truncate file first
+	static constexpr Solace::byte CEXEC  = 32;    //!< or'ed in, close on exec
+	static constexpr Solace::byte RCLOSE = 64;    //!< or'ed in, remove on close
 
 	constexpr OpenMode() noexcept
 		: mode{0}

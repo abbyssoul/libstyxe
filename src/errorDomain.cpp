@@ -21,10 +21,6 @@ using namespace Solace;
 using namespace styxe;
 
 
-AtomValue const
-styxe::kProtocolErrorCatergory = atom("styxe");
-
-
 #define CANNE(id, msg) \
 	Error(kProtocolErrorCatergory, static_cast<uint16>(id), msg)
 

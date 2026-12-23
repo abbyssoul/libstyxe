@@ -22,10 +22,6 @@ using namespace Solace;
 using namespace styxe;
 
 
-const StringLiteral _9P2000U::kProtocolVersion{"9P2000.u"};
-const uint32		_9P2000U::kNonUid{static_cast<uint32>(~0)};
-
-
 RequestWriter&
 styxe::operator<< (RequestWriter& writer, _9P2000U::Request::Auth const& message) {
 	return encode(writer, message, message.afid, message.uname, message.aname, message.n_uname);

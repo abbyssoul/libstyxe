@@ -32,7 +32,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libclang-rt-18-dev
-          python -m pip install conan==2.34.0 ninja==1.12.1
+          python -m pip install conan==2.34.0 ninja==1.13.0
           conan profile detect
       - name: Build the instrumented codecs and fuzz for ten minutes
         run: bash ci/fuzz.sh 600

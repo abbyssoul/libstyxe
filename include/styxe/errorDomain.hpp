@@ -33,7 +33,7 @@ using Result = Solace::Result<T, Error>;
 
 
 /** Error category for protocol specific errors */
-extern Solace::AtomValue const kProtocolErrorCatergory;
+inline constexpr Solace::AtomValue kProtocolErrorCatergory = Solace::atom("styxe");
 
 /**
  * Enum class for protocol error codes.

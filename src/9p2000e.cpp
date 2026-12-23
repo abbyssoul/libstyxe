@@ -24,9 +24,6 @@ using namespace Solace;
 using namespace styxe;
 
 
-const StringLiteral _9P2000E::kProtocolVersion{"9P2000.e"};
-
-
 styxe::Result<ByteReader&>
 styxe::operator>> (ByteReader& data, _9P2000E::Request::Session& dest) {
 	return decode(data,

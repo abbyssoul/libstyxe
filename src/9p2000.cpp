@@ -29,21 +29,6 @@ using namespace styxe;
 
 static const Version   kLibVersion{STYXE_VERSION_MAJOR, STYXE_VERSION_MINOR, STYXE_VERSION_BUILD};
 
-const StringLiteral     styxe::kUnknownProtocolVersion{"unknown"};
-const StringLiteral		styxe::kProtocolVersion{"9P2000"};
-
-const Tag               styxe::kNoTag = static_cast<Tag>(~0);
-const Fid               styxe::kNoFID = static_cast<Fid>(~0);
-
-
-const byte OpenMode::READ;
-const byte OpenMode::WRITE;
-const byte OpenMode::RDWR;
-const byte OpenMode::EXEC;
-const byte OpenMode::TRUNC;
-const byte OpenMode::CEXEC;
-const byte OpenMode::RCLOSE;
-
 
 StringView
 styxe::getVersionString() noexcept {

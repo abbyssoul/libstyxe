@@ -25,9 +25,6 @@ using namespace Solace;
 using namespace styxe;
 
 
-const StringLiteral _9P2000L::kProtocolVersion{"9P2000.L"};
-
-
 StringView
 styxe::_9P2000L::messageTypeToString(byte type) noexcept {
 

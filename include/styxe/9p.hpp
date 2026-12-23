@@ -47,13 +47,13 @@ inline constexpr var_datum_size_type kMaxWalkElements = 16;
 using WalkPath = Solace::VariableSpan<Solace::StringView, var_datum_size_type, Solace::EncoderType::LittleEndian>;
 
 /** String const for unknow version. */
-extern const Solace::StringLiteral kUnknownProtocolVersion;
+inline constexpr Solace::StringLiteral kUnknownProtocolVersion{"unknown"};
 
 /** Special value of a message tag representing 'no tag'. */
-extern const Tag kNoTag;
+inline constexpr Tag kNoTag = static_cast<Tag>(~0);
 
 /** Special value of a message FID representing 'no Fid'. */
-extern const Fid kNoFID;
+inline constexpr Fid kNoFID = static_cast<Fid>(~0);
 
 /**
  * Fixed size common message header that all messages start with

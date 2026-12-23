@@ -25,7 +25,7 @@ namespace styxe {
 namespace _9P2000L {
 
 /// Protocol version literal
-extern const Solace::StringLiteral kProtocolVersion;
+inline constexpr Solace::StringLiteral kProtocolVersion{"9P2000.L"};
 
 
 /**

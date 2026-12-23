@@ -75,6 +75,9 @@ class LibstyxeConan(ConanFile):
     def configure(self):
         if self.options.shared:
             self.options.rm_safe("fPIC")
+            if self.settings.os == "Windows":
+                # A DLL with its own copy of libsolace would register its error messages where no one else finds them
+                self.options["libsolace"].shared = True
 
     def layout(self):
         cmake_layout(self)
