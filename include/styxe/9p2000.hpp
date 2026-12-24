@@ -25,6 +25,7 @@
 
 
 #include <solace/arrayView.hpp>
+#include <solace/byteBuffer.hpp>
 #include <solace/string.hpp>   // Error.toString() is partial without it
 #include <solace/result.hpp>
 
@@ -863,6 +864,35 @@ PartialDataWriter operator<< (RequestWriter& writer, Request::Partial::Write con
 PartialDataWriter operator<< (ResponseWriter& writer, Response::Partial::Read const& response);
 
 PartialStringWriter operator<< (ResponseWriter& writer, Response::Partial::Error const& response);
+
+
+/// The 11 bytes of an Rread preceding its file data, stored inline.
+using ReadResponsePrefix = Solace::ByteBuffer<headerSize() + sizeof(size_type)>;
+
+/// The 23 bytes of a Twrite preceding its file data, stored inline.
+using WriteRequestPrefix = Solace::ByteBuffer<headerSize() + sizeof(Fid) + sizeof(Solace::uint64) + sizeof(size_type)>;
+
+/**
+ * Encode an Rread for a caller-supplied payload. Send exactly count bytes after the returned prefix.
+ * @param tag Tag of the corresponding Tread.
+ * @param count Actual number of data bytes, zero at EOF.
+ * @param msize Negotiated maximum frame size in bytes, including the prefix.
+ * @return The prefix by value, or InvalidMessageSize if the complete frame exceeds msize or the wire limit.
+ */
+[[nodiscard]]
+Result<ReadResponsePrefix> encodeReadResponsePrefix(Tag tag, Solace::uint64 count, size_type msize) noexcept;
+
+/**
+ * Encode a Twrite for a caller-supplied payload. Send exactly count bytes after the returned prefix.
+ * @param tag Tag of this request.
+ * @param request Destination fid and file offset in bytes.
+ * @param count Number of data bytes to write.
+ * @param msize Negotiated maximum frame size in bytes, including the prefix.
+ * @return The prefix by value, or InvalidMessageSize if the complete frame exceeds msize or the wire limit.
+ */
+[[nodiscard]]
+Result<WriteRequestPrefix> encodeWriteRequestPrefix(Tag tag, Request::Partial::Write request, Solace::uint64 count,
+													size_type msize) noexcept;
 
 
 Solace::Result<Solace::ByteReader&, Error>

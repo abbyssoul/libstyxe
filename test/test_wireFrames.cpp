@@ -18,6 +18,8 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
+
 namespace {
 
 using namespace styxe;
@@ -111,6 +113,75 @@ TEST(WireFrames, baseBinaryDataAndPartialWriters) {
 	auto		   reply = server << Response::Partial::Read{};
 	reply.data(data);
 	EXPECT_EQ(wrapMemory(ReadReply), server.finish().unwrap());
+}
+
+
+TEST(TestDetachedPayload, readResponseMatchesWireFrame) {
+	auto const maybePrefix = encodeReadResponsePrefix(0x1234, 3, sizeof(ReadReply));
+	ASSERT_TRUE(maybePrefix.isOk());
+	auto const& prefix = maybePrefix.unwrap();
+	EXPECT_EQ(11U, prefix.size());
+	EXPECT_EQ(wrapMemory(ReadReply).slice(0, 11), prefix.data());
+
+	byte	   storage[sizeof(ReadReply)]{};
+	ByteWriter output{wrapMemory(storage)};
+	ASSERT_TRUE(output.write(prefix).isOk());
+	ASSERT_TRUE(output.write(wrapMemory(Write).slice(23, 26)).isOk());
+	auto const maybeRead = response(kProtocolVersion, output.viewWritten());
+	ASSERT_TRUE(maybeRead.isOk());
+	EXPECT_EQ(wrapMemory(ReadReply).slice(11, 14), std::get<Response::Read>(*maybeRead).data);
+}
+
+
+TEST(TestDetachedPayload, writeRequestMatchesWireFrame) {
+	auto const maybePrefix = encodeWriteRequestPrefix(0x1234, {0x12345678, 0x0102030405060708ULL}, 3, sizeof(Write));
+	ASSERT_TRUE(maybePrefix.isOk());
+	auto const& prefix = maybePrefix.unwrap();
+	EXPECT_EQ(23U, prefix.size());
+	EXPECT_EQ(wrapMemory(Write).slice(0, 23), prefix.data());
+
+	byte	   storage[sizeof(Write)]{};
+	ByteWriter output{wrapMemory(storage)};
+	ASSERT_TRUE(output.write(prefix).isOk());
+	ASSERT_TRUE(output.write(wrapMemory(ReadReply).slice(11, 14)).isOk());
+	auto const maybeWrite = request(kProtocolVersion, output.viewWritten());
+	ASSERT_TRUE(maybeWrite.isOk());
+	auto const& write = std::get<Request::Write>(*maybeWrite);
+	EXPECT_EQ(0x12345678U, write.fid);
+	EXPECT_EQ(0x0102030405060708ULL, write.offset);
+	EXPECT_EQ(wrapMemory(Write).slice(23, 26), write.data);
+}
+
+
+TEST(TestDetachedPayload, emptyPayloadProducesCompleteFrame) {
+	auto const maybeRead = encodeReadResponsePrefix(0x1234, 0, 11);
+	ASSERT_TRUE(maybeRead.isOk());
+	auto const maybeResponse = response(kProtocolVersion, maybeRead.unwrap().data());
+	ASSERT_TRUE(maybeResponse.isOk());
+	EXPECT_EQ(0U, std::get<Response::Read>(*maybeResponse).data.size());
+
+	auto const maybeWrite = encodeWriteRequestPrefix(0x1234, {7, 0}, 0, 23);
+	ASSERT_TRUE(maybeWrite.isOk());
+	auto const maybeRequest = request(kProtocolVersion, maybeWrite.unwrap().data());
+	ASSERT_TRUE(maybeRequest.isOk());
+	EXPECT_EQ(0U, std::get<Request::Write>(*maybeRequest).data.size());
+}
+
+
+TEST(TestDetachedPayload, checksCompleteSizeBeforeNarrowing) {
+	constexpr auto MaxSize	= (std::numeric_limits<size_type>::max)();
+	constexpr auto MaxCount = (std::numeric_limits<Solace::uint64>::max)();
+	constexpr auto write	= Request::Partial::Write{1, 0};
+	EXPECT_TRUE(encodeReadResponsePrefix(7, 0, 10).isError());
+	EXPECT_TRUE(encodeWriteRequestPrefix(7, write, 0, 22).isError());
+	EXPECT_TRUE(encodeReadResponsePrefix(7, 3, 13).isError());
+	EXPECT_TRUE(encodeWriteRequestPrefix(7, write, 3, 25).isError());
+	EXPECT_TRUE(encodeReadResponsePrefix(7, MaxSize - 11, MaxSize).isOk());
+	EXPECT_TRUE(encodeWriteRequestPrefix(7, write, MaxSize - 23, MaxSize).isOk());
+	EXPECT_TRUE(encodeReadResponsePrefix(7, MaxSize - 10, MaxSize).isError());
+	EXPECT_TRUE(encodeWriteRequestPrefix(7, write, MaxSize - 22, MaxSize).isError());
+	EXPECT_TRUE(encodeReadResponsePrefix(7, MaxCount, MaxSize).isError());
+	EXPECT_TRUE(encodeWriteRequestPrefix(7, write, MaxCount, MaxSize).isError());
 }
 
 

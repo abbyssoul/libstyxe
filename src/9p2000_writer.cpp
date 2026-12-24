@@ -24,6 +24,45 @@ using namespace Solace;
 using namespace styxe;
 
 
+namespace {
+
+template <typename Prefix, typename Message, typename... Fields>
+styxe::Result<Prefix>
+encodeDataPrefix(Tag tag, uint64 count, size_type msize, Fields... fields) noexcept {
+	constexpr auto prefixSize = Prefix::capacity();
+	static_assert(prefixSize == headerSize() + (sizeof(size_type) + ... + sizeof(Fields)));
+	if (msize < prefixSize || count > msize - prefixSize) {
+		return getCannedError(CannedError::InvalidMessageSize);
+	}
+
+	Prefix	   prefix;
+	ByteWriter output{prefix};
+	Encoder	   encoder{output};
+	auto const header = MessageHeader{narrow_cast<size_type>(prefixSize + count), messageCodeOf<Message>(), tag};
+	encoder << header;
+	(encoder << ... << fields) << narrow_cast<size_type>(count);
+	if (auto status = encoder.status(); !status) {
+		return status.moveError();
+	}
+
+	return Ok(mv(prefix));
+}
+
+}  // namespace
+
+
+styxe::Result<ReadResponsePrefix>
+styxe::encodeReadResponsePrefix(Tag tag, uint64 count, size_type msize) noexcept {
+	return encodeDataPrefix<ReadResponsePrefix, Response::Read>(tag, count, msize);
+}
+
+
+styxe::Result<WriteRequestPrefix>
+styxe::encodeWriteRequestPrefix(Tag tag, Request::Partial::Write request, uint64 count, size_type msize) noexcept {
+	return encodeDataPrefix<WriteRequestPrefix, Request::Write>(tag, count, msize, request.fid, request.offset);
+}
+
+
 ResponseWriter&
 styxe::operator<< (ResponseWriter& writer, Response::Version const& message) {
 	return encode(writer, message, message.msize, message.version);

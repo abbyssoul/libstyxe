@@ -74,6 +74,11 @@ When using a raw `Encoder`, check `status()` and discard incomplete output yours
 those views before you overwrite or release the buffer. For asynchronous sends, keep the output bytes
 intact until the send completes.
 
+**Sending file data separately?** Use `encodeReadResponsePrefix` for an 11-byte `Rread` prefix
+or `encodeWriteRequestPrefix` for a 23-byte `Twrite` prefix. Send the returned bytes followed
+by exactly the declared payload. The peer sees a standard 9P frame. See
+[detached payloads with TCP and kTLS](docs/detached-payloads.md) for a Linux `sendfile()` example.
+
 ## Integrate with your I/O loop
 
 Your application handles version negotiation and tracks outstanding request tags. The server decides
