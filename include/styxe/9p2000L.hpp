@@ -148,7 +148,7 @@ struct LockFlags {
 struct LockStatus {
 	static constexpr Solace::byte const SUCCESS = 0;		//!< Lock operation has been successful
 	static constexpr Solace::byte const BLOCKED = 1;		//!< Lock operaiton has been blocked
-	static constexpr Solace::byte const ERROR = 2;			//!< Lock operation has failed
+	static constexpr Solace::byte const Failed = 2;			//!< Lock operation has failed. ERROR is a macro of Windows.
 	static constexpr Solace::byte const GRACE = 3;			//!< ????
 };
 
