@@ -26,6 +26,7 @@
 
 #include <solace/arrayView.hpp>
 #include <solace/byteBuffer.hpp>
+#include <solace/inplaceVector.hpp>
 #include <solace/string.hpp>   // Error.toString() is partial without it
 #include <solace/result.hpp>
 
@@ -400,8 +401,7 @@ struct Response {
 
 	/// Walk response
 	struct Walk {
-		var_datum_size_type nqids;  //!< Number of qids returned
-		Qid qids[kMaxWalkElements];               //!< QIDs of the directories walked
+		Solace::InplaceVector<Qid, kMaxWalkElements> qids{};  //!< QIDs of the directories walked
 	};
 
 	/// Open file response

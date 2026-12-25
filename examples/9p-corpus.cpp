@@ -242,10 +242,11 @@ void dumpAllResponses(MemoryResource& memoryResource, std::string const& corpusD
 	dump(responseWriter << Response::Auth{randomQid(QidType::AUTH)});
 	dump(responseWriter << Response::Flush{});
 	dump(responseWriter << Response::Attach{randomQid(QidType::MOUNT)});
-	dump(responseWriter << Response::Walk{3, {
-											  randomQid(QidType::FILE),
-											  randomQid(QidType::FILE),
-											  randomQid(QidType::FILE)}});
+	Response::Walk walk{};
+	static_cast<void>(walk.qids.push_back(randomQid(QidType::FILE)));
+	static_cast<void>(walk.qids.push_back(randomQid(QidType::FILE)));
+	static_cast<void>(walk.qids.push_back(randomQid(QidType::FILE)));
+	dump(responseWriter << walk);
 
 	if (version != _9P2000L::kProtocolVersion) {
 		dump(responseWriter << Response::Open{randomQid(QidType::FILE), 4096});

@@ -752,31 +752,27 @@ TEST_F(P9Messages, createWalkEmptyPathRequest) {
 
 TEST_F(P9Messages, createWalkResponse) {
 	Response::Walk message{};
-	message.nqids = 3;
-	message.qids[0] = Qid{1, 2, 3};
-	message.qids[1] = Qid{4, 5, 6};
-	message.qids[2].path = 21;
-	message.qids[2].version = 117;
-	message.qids[2].type = 81;
+	ASSERT_TRUE(message.qids.push_back(Qid{1, 2, 3}));
+	ASSERT_TRUE(message.qids.push_back(Qid{4, 5, 6}));
+	ASSERT_TRUE(message.qids.push_back(Qid{21, 117, 81}));
 
 	ResponseWriter writer{_writer, 1};
 	writer << message;
 
 	getResponseOrFail<Response::Walk>()
 			.then([&](Response::Walk&& response) {
-				ASSERT_EQ(message.nqids, response.nqids);
-				for (auto i = 0; i < message.nqids; ++i)
-					ASSERT_EQ(message.qids[i], response.qids[i]);
-            });
+				ASSERT_EQ(message.qids.size(), response.qids.size());
+				EXPECT_EQ(message.qids, response.qids);
+			});
 }
 
 TEST_F(P9Messages, parseWalkResponse) {
 	uint16 const nQids = 1;
-    auto const qid = Qid {
-            87,
-            5481,
-            17
-    };
+	auto const qid = Qid{
+		87,
+		5481,
+		17
+	};
 
 	styxe::Encoder encoder{_writer};
 	encoder << makeHeaderWithPayload(asByte(MessageType::RWalk), 1, 2 + 13)
@@ -784,11 +780,11 @@ TEST_F(P9Messages, parseWalkResponse) {
 			<< qid;
 
 	getResponseOrFail<Response::Walk>()
-            .then([](Response::Walk&& response) {
-				EXPECT_EQ(1U, response.nqids);
+			.then([](Response::Walk&& response) {
+				ASSERT_EQ(1U, response.qids.size());
 				EXPECT_EQ(17, response.qids[0].type);
 				EXPECT_EQ(5481U, response.qids[0].version);
 				EXPECT_EQ(87U, response.qids[0].path);
-            });
+			});
 }
 

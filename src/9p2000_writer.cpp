@@ -91,16 +91,11 @@ styxe::operator<< (ResponseWriter& writer, Response::Attach const& message) {
 
 ResponseWriter&
 styxe::operator<< (ResponseWriter& writer, Response::Walk const& response) {
-	if (response.nqids > kMaxWalkElements) {
-		writer.rejectMessage(CannedError::TooManyWalkElements);
-		return writer;
-	}
-
 	auto& e = writer.messageTypeOf<Response::Walk>();
-	e << response.nqids;
+	e << narrow_cast<var_datum_size_type>(response.qids.size());
 
-	for (decltype(response.nqids) i = 0; i < response.nqids; ++i) {
-			e << response.qids[i];
+	for (auto const& qid : response.qids) {
+		e << qid;
 	}
 	writer.updateMessageSize();
 

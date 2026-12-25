@@ -46,16 +46,25 @@ styxe::Result<ByteReader&>
 styxe::operator>> (ByteReader& data, Response::Walk& dest) {
 	Decoder decoder{data};
 
-	auto count = decoder >> dest.nqids;
-	if (!count)
+	var_datum_size_type nqids = 0;
+	auto count = decoder >> nqids;
+	if (!count) {
 		return count.moveError();
-	if (dest.nqids > kMaxWalkElements)
+	}
+	if (nqids > kMaxWalkElements) {
 		return getCannedError(CannedError::TooManyWalkElements);
+	}
 
-	for (var_datum_size_type i = 0; i < dest.nqids; ++i) {
-		auto result = decoder >> dest.qids[i];
-		if (!result)
+	dest.qids.clear();
+	for (var_datum_size_type i = 0; i < nqids; ++i) {
+		Qid qid{};
+		auto result = decoder >> qid;
+		if (!result) {
 			return result.moveError();
+		}
+		if (auto pushed = dest.qids.push_back(qid); !pushed) {
+			return getCannedError(CannedError::TooManyWalkElements);
+		}
 	}
 
 	return styxe::Result<ByteReader&>{types::okTag, data};

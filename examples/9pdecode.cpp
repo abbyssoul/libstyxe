@@ -462,12 +462,12 @@ struct VisitResponse {
 	void operator()(Response::Flush const& /*res*/) noexcept { }
 
     void operator()(Response::Walk const& resp) {
+		auto const nqids = resp.qids.size();
 		std::cout << ':'
-				  << resp.nqids
+				  << nqids
 				  << " [";
 
-		auto const nqids = resp.nqids;
-		for (decltype (resp.nqids) i = 0; i < resp.nqids; ++i) {
+		for (decltype(resp.qids.size()) i = 0; i < nqids; ++i) {
 			auto const& qid = resp.qids[i];
 			std::cout << qid;
 			if (i + 1 != nqids) {

@@ -213,10 +213,13 @@ TEST(Writing, preservesFirstErrorAndRollsBackOnlyThisFrame) {
 TEST(Writing, walkAndSessionLimits) {
 	byte buffer[256]{};
 	ByteWriter output{wrapMemory(buffer)};
-	ResponseWriter writer{output};
-	writer << Response::Walk{17, {}};
-	EXPECT_FALSE(writer.finish());
-	EXPECT_EQ(0U, output.position());
+
+	Response::Walk walk{};
+	for (Solace::uint32 i = 0; i < kMaxWalkElements; ++i) {
+		ASSERT_TRUE(walk.qids.push_back(Qid{i, 0, 0}));
+	}
+	EXPECT_TRUE(walk.qids.push_back(Qid{kMaxWalkElements, 0, 0}).isError());
+	EXPECT_EQ(kMaxWalkElements, walk.qids.size());
 
 	RequestWriter requestWriter{output};
 	auto path = requestWriter << Request::Partial::Walk{1, 2};
